@@ -309,7 +309,7 @@ Example verification-state fixtures include:
 - `unverifiable.jpg`
 - `truncated.jpg`
 - `header_only.jpg`
-- `binary_diff_but_signed.jpg`
+- `binary_diff_but_signed.jpg` (or `corrupt.jpg`)
 - `unsupported.txt`
 
 ## Testing
@@ -367,7 +367,7 @@ data hash or signature may still be reported as:
 ```bash
 status: VERIFIED_INTACT
 ```
-
+un
 This is expected behavior.
 
 ### Important
@@ -409,3 +409,31 @@ Identical input bytes will always produce identical output.
 
 We surface cryptographic facts.  
 We do not arbitrate reality.
+
+## Verify Download
+
+After downloading the binary:
+
+```bash
+shasum -a 256 calverify-v0.1.0-x86_64-unknown-linux-gnu
+```
+
+Compare the output with the published checksum in the release.
+
+If they match, the binary is intact.
+
+## 🧠 What users actually do
+
+User flow:
+
+```bash
+curl -L -O <binary>
+curl -L -O <checksum>
+
+shasum -a 256 -c calverify-v0.1.0-x86_64-unknown-linux-gnu.sha256
+```
+
+Output:
+```bash
+OK
+```
