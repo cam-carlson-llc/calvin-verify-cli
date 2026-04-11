@@ -364,7 +364,9 @@ Example:
 A file that has been modified in a way that does not invalidate the manifest’s
 data hash or signature may still be reported as:
 
-```status: VERIFIED_INTACT```
+```bash
+status: VERIFIED_INTACT
+```
 
 This is expected behavior.
 
