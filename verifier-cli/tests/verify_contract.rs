@@ -1,0 +1,143 @@
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::Value;
+use std::path::PathBuf;
+
+fn fixture_path(rel: &str) -> PathBuf
+{
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(".local")
+        .join("fixtures")
+        .join("c2pa")
+        .join("verification_states")
+        .join(rel)
+}
+
+fn run_json_for_input(
+    path: &PathBuf,
+    extra_args: &[&str],
+    expected_code: i32,
+) -> Vec<Value>
+{
+    let mut cmd = Command::cargo_bin("calverify").unwrap();
+
+    cmd.arg(path)
+        .arg("--format")
+        .arg("json");
+
+    for arg in extra_args
+    {
+        cmd.arg(arg);
+    }
+
+    let assert = cmd.assert().code(expected_code);
+
+    let output = assert.get_output().stdout.clone();
+
+    serde_json::from_slice::<Vec<Value>>(&output).unwrap()
+}
+
+fn single_record(
+    path: &PathBuf,
+    extra_args: &[&str],
+    expected_code: i32,
+) -> Value
+{
+    let records = run_json_for_input(path, extra_args, expected_code);
+    assert_eq!(records.len(), 1, "expected exactly one output record");
+    records.into_iter().next().unwrap()
+}
+
+#[test]
+fn verified_intact_fixture_matches_expected_status()
+{
+    let path = fixture_path("verified_intact.jpg");
+    let record = single_record(&path, &[], 0);
+
+    assert_eq!(record["schema_version"], "1.0");
+    assert_eq!(record["status"], "VERIFIED_INTACT");
+    assert!(record["reason"].is_null());
+    assert_eq!(record["media_type"], "image/jpeg");
+    assert!(record["manifest_json"].is_string());
+    assert!(record["path"].as_str().unwrap().ends_with("verified_intact.jpg"));
+
+    let checks = record["checks"].as_array().expect("checks must be an array");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["type"], "c2pa_integrity");
+    assert_eq!(checks[0]["result"], "pass");
+
+    assert_eq!(record["warnings"], Value::Array(vec![]));
+    assert!(record["signer"].is_null());
+    assert!(record["certificates"].is_null());
+    assert!(record["assertions"].is_null());
+}
+
+#[test]
+fn unsigned_fixture_matches_expected_status_and_reason()
+{
+    let path = fixture_path("unsigned.jpg");
+    let record = single_record(&path, &[], 0);
+
+    assert_eq!(record["status"], "UNSIGNED");
+    assert_eq!(record["reason"], "C2PA_NO_MANIFEST");
+    assert!(record["manifest_json"].is_null());
+
+    let checks = record["checks"].as_array().expect("checks must be an array");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["result"], "fail");
+}
+
+#[test]
+fn tampered_fixture_matches_expected_status()
+{
+    let path = fixture_path("tampered.jpg");
+    let record = single_record(&path, &[], 2);
+
+    assert_eq!(record["status"], "TAMPERED");
+    assert!(record["reason"].is_null());
+    assert!(record["manifest_json"].is_string());
+
+    let checks = record["checks"].as_array().expect("checks must be an array");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["result"], "fail");
+}
+
+#[test]
+fn truncated_fixture_matches_expected_status_and_reason()
+{
+    let path = fixture_path("truncated.jpg");
+    let record = single_record(&path, &[], 1);
+
+    assert_eq!(record["status"], "UNVERIFIABLE");
+    assert_eq!(record["reason"], "C2PA_PARSE_ERROR");
+    assert!(record["manifest_json"].is_null());
+
+    let checks = record["checks"].as_array().expect("checks must be an array");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["result"], "warn");
+}
+
+#[test]
+fn no_manifest_flag_strips_manifest_json_for_verified_file()
+{
+    let path = fixture_path("verified_intact.jpg");
+    let record = single_record(&path, &["--no-manifest"], 0);
+
+    assert_eq!(record["status"], "VERIFIED_INTACT");
+    assert!(record["manifest_json"].is_null());
+}
+
+#[test]
+fn non_image_file_is_filtered_out_and_triggers_no_match_error()
+{
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(tmp.path(), b"not an image").unwrap();
+
+    Command::cargo_bin("calverify")
+        .unwrap()
+        .arg(tmp.path())
+        .assert()
+        .code(32)
+        .stderr(predicate::str::contains("No matching files found."));
+}

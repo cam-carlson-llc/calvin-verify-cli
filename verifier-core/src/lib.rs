@@ -1,0 +1,315 @@
+// verifier-core/src/lib.rs
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+mod c2pa_adapter;
+
+pub const SCHEMA_VERSION: &str = "1.0";
+// -----------------------------------------------------------------------------
+// VERIFICATION SEMANTICS (MVP)
+// -----------------------------------------------------------------------------
+//
+// This verifier reports cryptographic integrity only.
+//
+// - VERIFIED_INTACT:
+//     A C2PA manifest was found and validated cryptographically (hashes/signatures).
+//     We do NOT evaluate signer reputation or trust policy in MVP.
+//     Both "Trusted" and "Valid-but-untrusted" SDK outcomes map here.
+//
+// - TAMPERED:
+//     A C2PA manifest was found, but cryptographic validation failed.
+//
+// - UNSIGNED:
+//     No active C2PA manifest was found.
+//
+// - UNSUPPORTED:
+//     The input could not be evaluated (unsupported format, parse error, SDK failure).
+//
+// - UNVERIFIABLE:
+//     verification could not complete due to parse/validation error (corrupt/malformed provenance or SDK failure). 
+//     No trust semantics.
+// -----------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum VerificationStatus
+{
+    #[serde(rename = "VERIFIED_INTACT")]
+    VerifiedIntact,
+
+    #[serde(rename = "TAMPERED")]
+    Tampered,
+
+    #[serde(rename = "UNSIGNED")]
+    Unsigned,
+
+    #[serde(rename = "UNVERIFIABLE")]
+    Unverifiable,
+
+    #[serde(rename = "UNSUPPORTED")]
+    Unsupported,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum VerificationReason
+{
+    #[serde(rename = "UNSUPPORTED_MIME")]
+    UnsupportedMime,
+
+    #[serde(rename = "C2PA_PARSE_ERROR")]
+    C2paParseError,
+
+    #[serde(rename = "C2PA_NO_MANIFEST")]
+    C2paNoManifest,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum CheckResult
+{
+    #[serde(rename = "pass")]
+    Pass,
+
+    #[serde(rename = "fail")]
+    Fail,
+
+    #[serde(rename = "warn")]
+    Warn,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct VerificationCheck
+{
+    #[serde(rename = "type")]
+    pub check_type: String,
+
+    pub result: CheckResult,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct VerificationWarning
+{
+    #[serde(rename = "type")]
+    pub warning_type: String,
+
+    pub message: String,
+}
+
+fn verify_image_internal(bytes: &[u8]) -> VerificationResult
+{
+    let detected = detect_mime(bytes).map(|s| s.to_string());
+
+    let (status, reason, manifest_json, check_result) = match detected.as_deref()
+    {
+        Some(mime) =>
+        {
+            match c2pa_adapter::verify_c2pa_bytes(mime, bytes)
+            {
+                Ok((outcome, manifest_json)) =>
+                {
+                    let status = match outcome
+                    {
+                        c2pa_adapter::C2paOutcome::Unsigned =>
+                            VerificationStatus::Unsigned,
+
+                        c2pa_adapter::C2paOutcome::Invalid =>
+                            VerificationStatus::Tampered,
+
+                        c2pa_adapter::C2paOutcome::ValidatesCryptographically
+                        | c2pa_adapter::C2paOutcome::ValidatesWithoutTrustPolicy =>
+                            VerificationStatus::VerifiedIntact,
+                    };
+
+                    let reason = match outcome
+                    {
+                        c2pa_adapter::C2paOutcome::Unsigned =>
+                            Some(VerificationReason::C2paNoManifest),
+                        _ => None,
+                    };
+
+                    let manifest_json = match outcome
+                    {
+                        c2pa_adapter::C2paOutcome::Unsigned => None,
+                        _ => Some(manifest_json),
+                    };
+
+                    let check_result = match outcome
+                    {
+                        c2pa_adapter::C2paOutcome::ValidatesCryptographically
+                        | c2pa_adapter::C2paOutcome::ValidatesWithoutTrustPolicy =>
+                            CheckResult::Pass,
+
+                        c2pa_adapter::C2paOutcome::Invalid =>
+                            CheckResult::Fail,
+
+                        c2pa_adapter::C2paOutcome::Unsigned =>
+                            CheckResult::Fail,
+                    };
+
+                    (status, reason, manifest_json, check_result)
+                }
+
+                Err(_e) =>
+                {
+                    (
+                        VerificationStatus::Unverifiable,
+                        Some(VerificationReason::C2paParseError),
+                        None,
+                        CheckResult::Warn
+                    )
+                }
+            }
+        }
+        None =>
+        {
+            (
+                VerificationStatus::Unsupported,
+                Some(VerificationReason::UnsupportedMime),
+                None,
+                CheckResult::Warn
+            )
+        }
+    };
+
+    VerificationResult
+    {
+        schema_version: SCHEMA_VERSION.to_string(),
+        media_type: detected,
+
+        status,
+        reason,
+        byte_length: bytes.len(),
+        manifest_json,
+
+        checks: vec![
+            VerificationCheck
+            {
+                check_type: "c2pa_integrity".to_string(),
+                result: check_result,
+            }
+        ],
+        warnings: vec![],
+
+        signer: None,
+        certificates: None,
+        assertions: None,
+    }
+}
+
+pub fn verify_image_json(bytes: &[u8]) -> String
+{
+    let result = verify_image_internal(bytes);
+
+    serde_json::to_string_pretty(&result)
+        .expect("Failed to serialize VerificationResult to JSON")
+}
+
+#[wasm_bindgen]
+pub fn verify_image(bytes: &[u8]) -> JsValue
+{
+    let result = verify_image_internal(bytes);
+
+    serde_wasm_bindgen::to_value(&result)
+        .expect("Failed to serialize VerificationResult to JsValue")
+}
+
+pub fn verify_image_result(bytes: &[u8]) -> VerificationResult
+{
+    verify_image_internal(bytes)
+}
+
+fn detect_mime(bytes: &[u8]) -> Option<&'static str>
+{
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF
+    {
+        return Some("image/jpeg");
+    }
+
+    if bytes.len() >= 8
+        && bytes[0] == 0x89
+        && bytes[1] == 0x50
+        && bytes[2] == 0x4E
+        && bytes[3] == 0x47
+        && bytes[4] == 0x0D
+        && bytes[5] == 0x0A
+        && bytes[6] == 0x1A
+        && bytes[7] == 0x0A
+    {
+        return Some("image/png");
+    }
+
+    None
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct VerificationResult
+{
+    pub schema_version: String,
+    pub media_type: Option<String>,
+
+    pub status: VerificationStatus,
+    pub reason: Option<VerificationReason>,
+    pub byte_length: usize,
+    pub manifest_json: Option<String>,
+
+    pub checks: Vec<VerificationCheck>,
+    pub warnings: Vec<VerificationWarning>,
+
+    pub signer: Option<serde_json::Value>,
+    pub certificates: Option<serde_json::Value>,
+    pub assertions: Option<serde_json::Value>,
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    fn read_fixture(rel: &str) -> Vec<u8>
+    {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(rel);
+
+        std::fs::read(&path)
+            .unwrap_or_else(|e| panic!("failed to read fixture '{}': {}", path.display(), e))
+    }
+
+    fn stable_json(mut r: VerificationResult) -> String
+    {
+        r.manifest_json = None;
+
+        serde_json::to_string(&r)
+            .expect("failed to serialize VerificationResult")
+    }
+
+    fn assert_deterministic(bytes: &[u8], iterations: usize)
+    {
+        let first = stable_json(verify_image_internal(bytes));
+
+        for _ in 0..iterations
+        {
+            let next = stable_json(verify_image_internal(bytes));
+            assert_eq!(first, next);
+        }
+    }
+
+    #[test]
+    fn deterministic_unsigned()
+    {
+        let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/unsigned.jpg");
+        assert_deterministic(&bytes, 50);
+    }
+
+    #[test]
+    fn deterministic_tampered()
+    {
+        let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/tampered.jpg");
+        assert_deterministic(&bytes, 50);
+    }
+
+    #[test]
+    fn deterministic_unverifiable()
+    {
+        let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/level2/corrupt.jpg");
+        assert_deterministic(&bytes, 50);
+    }
+}
