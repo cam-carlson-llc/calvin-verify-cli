@@ -16,11 +16,6 @@ pub fn run(
     tally: &mut ExitTally,
 ) -> Result<(), String>
 {
-    if let Some(base_dir) = &cli.sort_to
-    {
-        ensure_sort_base_dir(base_dir)?;
-    }
-
     match cli.format
     {
         OutputFormat::Jsonl =>
@@ -48,7 +43,7 @@ where
     {
         let p = path.to_string_lossy().to_string();
 
-        match crate::verify::verify_one(&path, cli.no_manifest)
+        match crate::verify::verify_one(&path, &strip(cli))
         {
             Ok(result) =>
             {
@@ -59,21 +54,21 @@ where
                     if let Err(e) = copy_to_sorted_dir(&path, base_dir, &result.status)
                     {
                         eprintln!("Error: {}: {}", p, e);
-                        tally.partial_errors = true;
+                        tally.observe_output_error();
                     }
                 }
 
                 if let Err(e) = emit(writer, &p, result)
                 {
                     eprintln!("Error: {}", e);
-                    tally.partial_errors = true;
+                    tally.observe_output_error();
                 }
             }
 
             Err(e) =>
             {
-                eprintln!("Error: {}: {}", p, e);
-                tally.partial_errors = true;
+                eprintln!("Error: {}", e);
+                tally.observe_input_error();
             }
         }
     }
@@ -114,7 +109,7 @@ fn run_json_array(
     {
         let p = path.to_string_lossy().to_string();
 
-        match crate::verify::verify_one(&path, cli.no_manifest)
+        match crate::verify::verify_one(&path, &strip(cli))
         {
             Ok(result) =>
             {
@@ -125,7 +120,7 @@ fn run_json_array(
                     if let Err(e) = copy_to_sorted_dir(&path, base_dir, &result.status)
                     {
                         eprintln!("Error: {}: {}", p, e);
-                        tally.partial_errors = true;
+                        tally.observe_output_error();
                     }
                 }
 
@@ -134,14 +129,24 @@ fn run_json_array(
 
             Err(e) =>
             {
-                eprintln!("Error: {}: {}", p, e);
-                tally.partial_errors = true;
+                eprintln!("Error: {}", e);
+                tally.observe_input_error();
             }
         }
     }
 
     crate::output::write_json_array(writer, &results, cli.format)?;
     Ok(())
+}
+
+fn strip(cli: &Cli) -> crate::verify::Strip
+{
+    crate::verify::Strip
+    {
+        manifest: cli.no_manifest,
+        assertions: cli.no_assertions,
+        certificates: cli.no_certificates,
+    }
 }
 
 fn status_dir_name(status: &VerificationStatus) -> &'static str
@@ -156,7 +161,7 @@ fn status_dir_name(status: &VerificationStatus) -> &'static str
     }
 }
 
-fn ensure_sort_base_dir(base_dir: &Path) -> Result<(), String>
+pub fn ensure_sort_base_dir(base_dir: &Path) -> Result<(), String>
 {
     if base_dir.exists()
     {

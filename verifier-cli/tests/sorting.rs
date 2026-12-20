@@ -71,7 +71,7 @@ fn sort_to_creates_status_directories_and_copies_files()
         .arg("--sort-to")
         .arg(&sort_dir)
         .assert()
-        .code(21);
+        .code(2);
 
     assert_file_exists(&sort_dir.join("verified_intact").join("verified_intact.jpg"));
     assert_file_exists(&sort_dir.join("tampered").join("tampered.jpg"));
@@ -137,7 +137,7 @@ fn sort_to_and_out_same_path_treats_out_as_file_when_no_trailing_slash()
         .arg("--out")
         .arg(&bundle_dir)
         .assert()
-        .code(21);
+        .code(2);
 
     assert_file_exists(&cwd.path().join("bundle.jsonl"));
     assert_file_exists(&bundle_dir.join("verified_intact").join("verified_intact.jpg"));

@@ -1,66 +1,76 @@
-# CAL Verify CLI
+# calverify
 
-`calverify` is a command-line tool for verifying **C2PA cryptographic integrity** on individual files or directories.
+[![CI](https://github.com/cam-carlson-llc/calvin-verify-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/cam-carlson-llc/calvin-verify-cli/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/cam-carlson-llc/calvin-verify-cli)](https://github.com/cam-carlson-llc/calvin-verify-cli/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-It is implemented in Rust and designed for:
+`calverify` checks the [C2PA](https://c2pa.org) Content Credentials embedded in media files and reports whether the signed record still matches the file. It runs offline, never modifies your files, and produces the same output for the same input every time.
 
-- batch scanning
-- scripting
-- CI environments
+It is built for batch scanning, scripts and CI pipelines. A browser version that runs the same engine is at [calverify.com](https://calverify.com).
 
-The CLI is the **primary and only released interface**.
+```console
+$ calverify photo.jpg --format human
+photo.jpg
+  Status:  Validation failed
+  Info:    The signed record didn't pass the check. This doesn't tell you what changed, or why.
+  ...
+```
 
-Supported report formats are:
+## What it does and doesn't tell you
 
-- `json-pretty`
-- `json`
-- `jsonl`
-- `human`
+`calverify` reports **cryptographic facts** about provenance metadata: whether a C2PA record is present, whether it is bound to the file's bytes, and whether its signature validates.
 
-## Why calverify?
+It does **not** tell you whether content is true, accurate or trustworthy, and it does not decide whether a signer should be trusted. A file with no C2PA record is reported as `UNSIGNED`, which means unknown, not suspicious. See [docs/TRUST_AND_LIMITS.md](docs/TRUST_AND_LIMITS.md) for the full boundary.
 
-Most C2PA tools expose raw verification output.
+## Install
 
-calverify provides:
-
-- a stable, contract-bound output schema
-- normalized verification statuses
-- deterministic behavior across runs
-- batch processing and automation support
-- explicit separation of integrity vs trust
-
-It is designed for use in pipelines, CI systems, and large-scale verification workflows.
-
-## Repository Structure
-
-- `verifier-cli/` — command-line interface (primary released component)
-- `verifier-core/` — verification engine used by the CLI
-- `scripts/` — local fixture/bootstrap helpers used for development and testing
-
-> Note: Additional interfaces may be developed in the future, but are not part of this release.
-
-## Installation
-
-### Run locally
+### Homebrew (macOS and Linux)
 
 ```bash
-cargo run -p verifier-cli --bin calverify -- --help
-cargo run -p verifier-cli --bin calverify -- <input>
+brew install cam-carlson-llc/calverify/calverify
 ```
 
-### Install to PATH
+### Prebuilt binaries
+
+Each [release](https://github.com/cam-carlson-llc/calvin-verify-cli/releases/latest) includes binaries for:
+
+| Platform | File |
+| --- | --- |
+| macOS, Apple silicon | `calverify-vX.Y.Z-aarch64-apple-darwin` |
+| macOS, Intel | `calverify-vX.Y.Z-x86_64-apple-darwin` |
+| Linux, x86_64 | `calverify-vX.Y.Z-x86_64-unknown-linux-musl` |
+| Linux, ARM64 | `calverify-vX.Y.Z-aarch64-unknown-linux-musl` |
+| Windows, x86_64 | `calverify-vX.Y.Z-x86_64-pc-windows-msvc.exe` |
+
+Linux binaries are statically linked and run on any distribution.
+
+Every binary ships with a `.sha256` checksum file and a signed [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) from GitHub Actions. To check a download on macOS or Linux:
 
 ```bash
-cargo install --path verifier-cli --bin calverify --force
+shasum -a 256 -c calverify-vX.Y.Z-aarch64-apple-darwin.sha256
+chmod +x calverify-vX.Y.Z-aarch64-apple-darwin
+mv calverify-vX.Y.Z-aarch64-apple-darwin /usr/local/bin/calverify
 ```
 
-Installs to:
+On Windows (PowerShell), compare the hash with the contents of the `.sha256` file:
 
-```text
-~/.cargo/bin/calverify
+```powershell
+(Get-FileHash .\calverify-vX.Y.Z-x86_64-pc-windows-msvc.exe -Algorithm SHA256).Hash
 ```
 
-Ensure `~/.cargo/bin` is included in your `PATH`.
+To confirm a binary was built by this repository's release workflow, use the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify calverify-vX.Y.Z-aarch64-apple-darwin --repo cam-carlson-llc/calvin-verify-cli
+```
+
+### From source
+
+Requires Rust 1.88 or later.
+
+```bash
+cargo install --locked --path verifier-cli
+```
 
 ## Usage
 
@@ -68,372 +78,115 @@ Ensure `~/.cargo/bin` is included in your `PATH`.
 calverify [OPTIONS] <INPUT>
 ```
 
-`<INPUT>` may be a file or a directory.
-
-## Options
-
-- `-R`, `--recursive`  
-  Recurse into subdirectories when input is a directory.
-
-- `--glob <PATTERNS>`  
-  Comma-separated glob patterns applied to supported image candidates.  
-  Examples:
-  - `"*.jpg"`
-  - `"**/*.{jpg,jpeg,png}"`
-  - `"*.jpg,**/*.png"`
-
-- `--no-manifest`  
-  Strip `manifest_json` from output.
-
-- `--format json-pretty | json | jsonl | human`  
-  Output format. Default: `json-pretty`
-
-- `-o`, `--out [PATH]`  
-  Write report output to a file instead of stdout.
-
-  Behavior:
-  - if omitted, output is written to stdout
-  - if passed with no value, a default report is created in the current directory
-  - if `PATH` ends with `/`, it is treated as a directory
-  - otherwise `PATH` is treated as a filename or filename stem
-
-  Default report names use the format:
-  - `calverify-results.json`
-  - `calverify-results.jsonl`
-  - `calverify-results.txt`
-
-  If a default report name already exists, the CLI auto-increments:
-  - `calverify-results-1.json`
-  - `calverify-results-2.json`
-  - etc.
-
-  If you provide an explicit filename and that file already exists, the CLI refuses to overwrite it.
-
-- `--sort-to <DIR>`  
-  Copy input files into status-based folders under the specified directory.
-
-  Behavior:
-  - creates the directory if it does not exist
-  - copies files, does not move them
-  - preserves original bytes
-  - status folders are:
-
-```text
-<DIR>/
-  verified_intact/
-  tampered/
-  unsigned/
-  unverifiable/
-  unsupported/
-```
-
-## Examples
-
-### Verify a single file
+`<INPUT>` is a file or a directory.
 
 ```bash
-calverify .local/fixtures/c2pa/verification_states/verified_intact.jpg
+# One file, readable output
+calverify photo.jpg --format human
+
+# A whole directory tree as JSON Lines, without the raw manifest
+calverify ./media --recursive --format jsonl --no-manifest
+
+# Only some files
+calverify ./media --recursive --glob '**/*.{jpg,png}'
+
+# Write a report file and copy each file into a folder named after its status
+calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 ```
 
-### Verify a single file without returning `manifest_json`
+### Options
 
-```bash
-calverify .local/fixtures/c2pa/verification_states/verified_intact.jpg --no-manifest
-```
+| Option | Description |
+| --- | --- |
+| `-R`, `--recursive` | Recurse into subdirectories. |
+| `--glob <PATTERNS>` | Comma-separated glob patterns, for example `'*.jpg,**/*.png'`. |
+| `--format <FORMAT>` | `json-pretty` (default), `json`, `jsonl` or `human`. `human` is for reading, not parsing. |
+| `--no-manifest` | Leave out `manifest_json`. |
+| `--no-assertions` | Leave out `assertions`. |
+| `--no-certificates` | Leave out the signer's certificate chain. |
+| `-o`, `--out [PATH]` | Write the report to a file. With no value, writes `calverify-results.<ext>` in the current directory, numbering it if the name is taken. A `PATH` ending in `/` is a directory. An existing file is never overwritten. |
+| `--sort-to <DIR>` | Copy each input file into `verified_intact/`, `tampered/`, `unsigned/`, `unverifiable/` or `unsupported/` under `DIR`. Originals are never moved or changed. |
+| `-V`, `--version` | Print the version. |
 
-### Verify a directory recursively
+### Supported files
 
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --recursive
-```
+JPEG, PNG, WebP, GIF, TIFF, WAV and PDF. Other files in a directory are skipped.
 
-### Emit JSONL
+## Statuses
 
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --recursive --format jsonl
-```
+| Status | Meaning |
+| --- | --- |
+| `VERIFIED_INTACT` | A C2PA record is present and its integrity checks pass for this file. |
+| `TAMPERED` | A C2PA record is present but the file no longer matches it, or its signature fails. |
+| `UNSIGNED` | No C2PA record was found. |
+| `UNVERIFIABLE` | A record was found but could not be evaluated, for example because it is damaged. |
+| `UNSUPPORTED` | The file type is not supported. |
 
-### Write a default report file in the current directory
+`VERIFIED_INTACT` describes the bytes the record covers. It does not promise that no byte in the file has changed, and it does not mean the signer is recognized: an untrusted signing certificate is reported in the validation details (for example `signingCredential.untrusted`) but does not change the status.
 
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --out
-```
+## Output
 
-### Write report output into a directory
-
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --format jsonl --out ./reports/
-```
-
-### Write to an explicit filename stem
-
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --format jsonl --out ./reports/run-01
-```
-
-### Sort files by status
-
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --recursive --sort-to ./classified
-```
-
-### Sort files and also write a report
-
-```bash
-calverify .local/fixtures/c2pa/verification_states/ --recursive --format jsonl --sort-to ./classified --out ./classified/
-```
-
-## Output Schema (v1)
-
-Each verification result is emitted as a JSON object.
+JSON output is a stable, versioned contract. `json` and `json-pretty` print an array of records, `jsonl` prints one record per line.
 
 ```json
 {
-  "schema_version": "1.0",
-  "path": "string",
-  "media_type": "string | null",
-  "byte_length": "number",
-  "status": "VERIFIED_INTACT | TAMPERED | UNSIGNED | UNVERIFIABLE | UNSUPPORTED",
-  "reason": "string | null",
-  "manifest_json": "string | null",
-  "checks": [
-    {
-      "type": "c2pa_integrity",
-      "result": "pass | fail | warn"
-    }
-  ],
+  "schema_version": "1.1",
+  "path": "photo.jpg",
+  "media_type": "image/jpeg",
+  "byte_length": 1325271,
+  "status": "TAMPERED",
+  "reason": null,
+  "manifest_json": "…",
+  "checks": [{ "type": "c2pa_integrity", "result": "fail" }],
   "warnings": [],
-  "signer": null,
-  "certificates": null,
-  "assertions": null
+  "signer": { "…": "…" },
+  "certificates": [ "…" ],
+  "assertions": [ "…" ],
+  "identities": [],
+  "validation": { "…": "…" },
+  "history": [ "…" ]
 }
 ```
 
-Notes:
+Every field is always present. Provenance details such as `signer`, `identities` and `history` are reported as found in the file and never change `status`. The full definitions are in [docs/OUTPUT_CONTRACT.md](docs/OUTPUT_CONTRACT.md).
 
-- `checks`, `warnings`, and signer-related fields are always present
-- in MVP, exactly one check (`c2pa_integrity`) is emitted
-- `warnings` is emitted as an empty array in MVP
-- signer, certificate, and assertion fields are reserved and `null`
+## Exit codes
 
-Output formats:
+Each code means the same thing for one file or a whole directory. A batch exits with its worst outcome, and a tool error outranks any verification result, so a run that skipped a file or lost output never exits `0`.
 
-- `json` / `json-pretty` → array of objects
-- `jsonl` → one object per line
-- `human` → readable text blocks
+| Code | Meaning |
+| --- | --- |
+| `0` | Only `VERIFIED_INTACT` or `UNSIGNED` |
+| `1` | At least one `UNVERIFIABLE` or `UNSUPPORTED`, none `TAMPERED` |
+| `2` | At least one `TAMPERED` |
+| `64` | Invalid arguments (unknown option, missing input, invalid `--glob`) |
+| `66` | Input doesn't exist, a file couldn't be read, or no files matched |
+| `73` | The report or `--sort-to` directory couldn't be created, or `--out` names an existing file |
+| `74` | Writing the report or copying a file failed partway through |
 
-The output schema is a binding contract. See `docs/OUTPUT_CONTRACT.md` for full normative definitions.
+Tool error values follow BSD `sysexits.h`, so they never overlap with a result.
 
-## Exit Codes
+## Design principles
 
-### Format
+- Deterministic: identical input bytes always produce identical output.
+- Offline: no network access during verification.
+- Read-only: input files are never modified.
+- No heuristics: no scoring, guessing or AI detection. Only what the cryptography shows.
 
-- Single file: `X`
-- Batch: `XY`
-
-#### X — Severity
-
-- `0` — no integrity failures (`VERIFIED_INTACT` / `UNSIGNED` only)
-- `1` — could not fully evaluate (`UNVERIFIABLE` / `UNSUPPORTED` present, no tampered)
-- `2` — integrity failure (`TAMPERED` present)
-
-#### Y — Composition
-
-- `0` — uniform
-- `1` — mixed
-- `2` — empty / no matches
-- `3` — partial processing errors
-
-### Runtime / Tool Errors
-
-- `30` — runtime error (serialization, write failure, etc.)
-- `32` — no matching files found
-
-## Supported Media
-
-Current CLI input support is limited to:
-
-- JPEG
-- PNG
-
-Unsupported file types are not processed as input candidates by the CLI.
-
-## Test Fixtures
-
-Fixture generation is handled by scripts in the project root.
-
-### Recommended one-step bootstrap
+## Development
 
 ```bash
-./scripts/bootstrap_fixtures.sh
+cargo build --release -p verifier-cli
+./scripts/bootstrap_fixtures.sh   # generates signed test images; needs Node.js and network access
+cargo test --workspace
 ```
 
-This script:
+The test fixtures are created with the [C2PA test image service](https://www.npmjs.com/package/c2pa-test-image-service) and written to `.local/fixtures/`.
 
-1. ensures the local TIS install exists by calling `scripts/tis_bootstrap.sh`
-2. starts the local C2PA Test Image Service on `localhost:1337`
-3. creates verification-state vectors via `scripts/make_verification_vectors.sh`
-4. creates batch sets via `scripts/make_batch_sets.sh`
+## Security
 
-Fixtures are written under:
+Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
-```text
-.local/fixtures/
-```
+## License
 
-Verification-state vectors are created under:
-
-```text
-.local/fixtures/c2pa/verification_states/
-```
-
-Batch sets are created under:
-
-```text
-.local/fixtures/batch_sets/
-```
-
-### Useful fixture scripts
-
-- `scripts/tis_bootstrap.sh` — initializes a local `.local/tis` workspace and installs `c2pa-test-image-service`
-- `scripts/tis_run_ephemeral.sh` — starts TIS temporarily, runs a command, then shuts TIS down
-- `scripts/make_verification_vectors.sh` — creates individual fixture states like verified, tampered, unsigned, truncated, and unsupported
-- `scripts/make_batch_sets.sh` — assembles grouped fixture directories for recursive and batch testing
-- `scripts/run_batch_verify.sh` — helper for running batch verification against the fixture set from the repo
-
-Example verification-state fixtures include:
-
-- `verified_intact.jpg`
-- `tampered.jpg`
-- `unsigned.jpg`
-- `unverifiable.jpg`
-- `truncated.jpg`
-- `header_only.jpg`
-- `binary_diff_but_signed.jpg` (or `corrupt.jpg`)
-- `unsupported.txt`
-
-## Testing
-
-Run the CLI test suite from the project root:
-
-```bash
-cargo test -p verifier-cli
-```
-
-Build a release binary:
-
-```bash
-cargo build -p verifier-cli --bin calverify --release
-```
-
-## Trust & Limits
-
-This tool verifies **cryptographic provenance metadata only**.
-
-It does not determine whether content is:
-
-- true
-- accurate
-- authentic
-- trustworthy
-
-Unsigned or unverifiable media is treated as **unknown**, not suspicious.
-
-For full constraints and guarantees, see:
-
-- `docs/TRUST_AND_LIMITS.md`
-- `docs/OUTPUT_CONTRACT.md`
-- `docs/MVP.md`
-
-### On Byte Differences and Integrity
-
-`VERIFIED_INTACT` means that the C2PA manifest and its associated integrity checks
-validate successfully for the current file.
-
-This does **not** mean that the file is identical to some original byte-for-byte version.
-
-In particular:
-
-- C2PA integrity is defined over specific content bindings (such as hashed regions),
-  not necessarily the entire file byte stream.
-- Some byte-level modifications may occur outside of what is bound by the manifest.
-- In these cases, a file may be byte-different and still return `VERIFIED_INTACT`.
-
-Example:
-
-A file that has been modified in a way that does not invalidate the manifest’s
-data hash or signature may still be reported as:
-
-```bash
-status: VERIFIED_INTACT
-```
-un
-This is expected behavior.
-
-### Important
-
-This tool reports **cryptographic validation results**, not general file equivalence.
-
-- `VERIFIED_INTACT` means the manifest validates
-- it does not guarantee that no bytes have changed
-- it does not imply the content is trustworthy or unaltered in all respects
-
-### On Signature Trust
-
-Some files may include a valid C2PA signature that is not associated with a trusted certificate chain.
-
-In these cases, the underlying validation may include conditions such as:
-
-- `signingCredential.untrusted`
-
-This indicates that:
-
-- a signature is present
-- the signature structure is valid
-- the signing certificate is not recognized as trusted in the current validation context
-
-This tool does not perform trust policy evaluation.
-
-It reports validation results as provided by the underlying C2PA verification process.
-
-## Design Principles
-
-- deterministic verification
-- no network access during verification
-- no mutation of input files
-- no heuristic or probabilistic analysis
-
-Identical input bytes will always produce identical output.
-
-## Guiding Principle
-
-We surface cryptographic facts.  
-We do not arbitrate reality.
-
-## Verify Download
-
-After downloading the binary:
-
-```bash
-shasum -a 256 calverify-v0.1.0-x86_64-unknown-linux-gnu
-```
-
-Compare the output with the published checksum in the release.
-
-If they match, the binary is intact.
-
-## 🧠 What users actually do
-
-User flow:
-
-```bash
-curl -L -O <binary>
-curl -L -O <checksum>
-
-shasum -a 256 -c calverify-v0.1.0-x86_64-unknown-linux-gnu.sha256
-```
-
-Output:
-```bash
-OK
-```
+[MIT](LICENSE) © Carlson LLC

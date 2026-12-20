@@ -1,7 +1,12 @@
 [package]
 name = "verifier-cli"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/cam-carlson-llc/calvin-verify-cli"
+homepage = "https://calverify.com"
+description = "Command-line tool that verifies C2PA Content Credentials in media files"
 
 [dependencies]
 verifier-core = { path = "../verifier-core" }

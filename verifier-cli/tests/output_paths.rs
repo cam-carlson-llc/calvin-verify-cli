@@ -207,7 +207,7 @@ fn explicit_output_file_does_not_overwrite_existing_file()
         .arg("--out")
         .arg(&out_file)
         .assert()
-        .failure()
+        .code(73)
         .stderr(predicate::str::contains("already exists"));
 
     let contents = fs::read_to_string(&out_file).expect("seed file should still be readable");

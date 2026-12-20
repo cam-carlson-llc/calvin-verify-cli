@@ -39,9 +39,19 @@ fn assert_plumbing_fields_present(r: &VerificationResult)
         "MVP warnings must be emitted as an empty array"
     );
 
-    assert!(r.signer.is_none(), "MVP signer stub must be present and null");
-    assert!(r.certificates.is_none(), "MVP certificates stub must be present and null");
-    assert!(r.assertions.is_none(), "MVP assertions stub must be present and null");
+    // Schema 1.1: provenance context is read from the active manifest, so it
+    // must be absent exactly when no manifest was found.
+    if r.manifest_json.is_none()
+    {
+        assert!(r.signer.is_none(), "signer must be null without a manifest");
+        assert!(r.certificates.is_none(), "certificates must be null without a manifest");
+        assert!(r.assertions.is_none(), "assertions must be null without a manifest");
+    }
+    else
+    {
+        assert!(r.signer.is_some(), "signer must be read from the active manifest");
+        assert!(r.assertions.is_some(), "assertions must be read from the active manifest");
+    }
 }
 
 fn assert_check_result_matches_status(r: &VerificationResult)

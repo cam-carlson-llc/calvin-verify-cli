@@ -14,11 +14,21 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use crate::cli::Cli;
-use crate::exit_codes::{ExitTally, exit_code_runtime_error, finalize_exit_code};
+use crate::exit_codes::{Exit, ExitTally};
 
 fn main() -> ExitCode
 {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse()
+    {
+        Ok(cli) => cli,
+        // --help and --version also arrive here and exit successfully.
+        Err(e) if !e.use_stderr() => e.exit(),
+        Err(e) =>
+        {
+            let _ = e.print();
+            return Exit::Usage.into();
+        }
+    };
 
     let out_path = match &cli.out
     {
@@ -33,7 +43,7 @@ fn main() -> ExitCode
         Err(e) =>
         {
             eprintln!("Error: invalid --glob value: {}", e);
-            return ExitCode::from(2);
+            return Exit::Usage.into();
         }
     };
 
@@ -43,40 +53,48 @@ fn main() -> ExitCode
         Err(e) =>
         {
             eprintln!("Error: {}", e);
-            return exit_code_runtime_error(0);
+            return Exit::NoInput.into();
         }
     };
 
     if inputs.is_empty()
     {
         eprintln!("No matching files found.");
-        return exit_code_runtime_error(2);
+        return Exit::NoInput.into();
     }
 
     let mut writer: Box<dyn Write> = match crate::io::open_writer(out_path, cli.format)
-
     {
         Ok(w) => w,
         Err(e) =>
         {
             eprintln!("Error: {}", e);
-            return ExitCode::from(2);
+            return Exit::CantCreate.into();
         }
     };
 
-    let mut tally = ExitTally::new(inputs.len());
+    if let Some(base_dir) = &cli.sort_to
+    {
+        if let Err(e) = crate::runner::ensure_sort_base_dir(base_dir)
+        {
+            eprintln!("Error: {}", e);
+            return Exit::CantCreate.into();
+        }
+    }
+
+    let mut tally = ExitTally::default();
 
     if let Err(e) = crate::runner::run(&cli, writer.as_mut(), inputs, &mut tally)
     {
         eprintln!("Error: {}", e);
-        return exit_code_runtime_error(0);
+        return Exit::IoError.into();
     }
 
     if let Err(e) = writer.flush()
     {
         eprintln!("Error: failed to flush output: {}", e);
-        return exit_code_runtime_error(0);
+        return Exit::IoError.into();
     }
 
-    finalize_exit_code(&tally)
+    tally.exit().into()
 }

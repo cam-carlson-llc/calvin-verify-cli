@@ -1,7 +1,7 @@
-# Verification Core Output Contract (v1)
+# Verification Core Output Contract (v1.1)
 ## Content Assurance Layer — Read-only, Client-side
 
-**Status:** Binding contract (v1)  
+**Status:** Binding contract (v1.1; additive over v1.0)  
 **Applies to:** Verification output returned by the Rust → WASM verifier core and emitted by the CLI.  
 **Non-goal:** This contract does not define UI wording, CLI flags, formatting styles, or storage/export behavior.
 
@@ -10,7 +10,7 @@ It does **not** judge truth, authenticity, intent, reputation, or trustworthines
 
 ---
 
-## 1) Output Record Shape (v1)
+## 1) Output Record Shape (v1.1)
 
 The verifier produces **one JSON object per verified file**.
 
@@ -20,7 +20,7 @@ When emitted as JSONL, the CLI MUST print **exactly one record per line**.
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "path": "binary_diff_but_signed.jpg",
   "media_type": "image/jpeg",
   "byte_length": 20107,
@@ -36,11 +36,21 @@ When emitted as JSONL, the CLI MUST print **exactly one record per line**.
   "warnings": [],
   "signer": null,
   "certificates": null,
-  "assertions": null
+  "assertions": null,
+  "identities": [],
+  "validation": null,
+  "history": []
 }
 ```
 
-No additional top-level fields are allowed in v1.
+No additional top-level fields are allowed in v1.1.
+
+v1.1 is additive: every v1.0 field keeps its meaning and status semantics.
+It populates `signer`, `certificates`, and `assertions`, and adds `identities`,
+`validation`, and `history`.
+These fields are read from the SDK's decoded manifest report by the verifier
+core. They are reported values, never conclusions drawn by this verifier, and
+they never change `status`, `reason`, or `checks`.
 
 ---
 
@@ -48,7 +58,7 @@ No additional top-level fields are allowed in v1.
 
 ### `schema_version` (required)
 - Type: string
-- MUST be `"1.0"` for this contract.
+- MUST be `"1.1"` for this contract.
 - Emitted by the verifier core.
 
 ### `path` (required)
@@ -60,9 +70,14 @@ No additional top-level fields are allowed in v1.
 ### `media_type` (required, nullable)
 - Type: string or null
 - MIME type detected from input bytes.
-- For MVP, allowed values:
+- Supported detected values:
   - `"image/jpeg"`
   - `"image/png"`
+  - `"image/webp"`
+  - `"image/gif"`
+  - `"image/tiff"`
+  - `"audio/wav"`
+  - `"application/pdf"`
 - MUST be `null` if MIME cannot be detected.
 
 ### `byte_length` (required)
@@ -95,11 +110,11 @@ No additional top-level fields are allowed in v1.
 ### `checks` (required)
 - Type: array of objects
 - MUST always be present.
-- MVP MUST emit **exactly one** check.
+- v1.1 MUST emit **exactly one** check.
 
 Each check object contains:
 - `type` (string): Identifier of the verification check.
-  - MVP value: `"c2pa_integrity"`
+  - v1.1 value: `"c2pa_integrity"`
 - `result` (enum string):
   - `pass`
   - `fail`
@@ -110,23 +125,79 @@ Checks are **independent, explicit, and deterministic**.
 ### `warnings` (required)
 - Type: array
 - MUST always be present.
-- MVP emits an empty array.
+- v1.1 emits an empty array.
 - Warnings are informational only and do not override status.
 
 ### `signer` (required, nullable)
 - Type: object or null
-- Reserved for signer metadata.
-- MUST be present and `null` in MVP.
+- The active manifest's `signature_info` as reported by the SDK, using its
+  field names: `common_name`, `issuer`, `cert_serial_number`, `time`, `alg`.
+  Each field is a string or `null` when not supplied.
+- MUST be `null` when there is no active manifest or no signature info.
+- A signing credential is not proof of authorship. `time` is the reported
+  signing time, not a validated timestamp or capture time.
 
 ### `certificates` (required, nullable)
 - Type: object or null
-- Reserved for certificate chain and validity window.
-- MUST be present and `null` in MVP.
+- `chain`: the active signer's certificate chain as supplied with the signature,
+  signing certificate first. Each entry: `subject`, `issuer` (distinguished
+  names), `common_name`, `organization`, `issuer_common_name` (attributes read
+  from those names, or null), `serial_number` (decimal), `not_before`, `not_after` (RFC 3339 UTC),
+  and `is_ca` (boolean).
+- MUST be `null` when no chain is supplied or decodable, or when
+  `--no-certificates` is used.
+- Dates are each certificate's stated validity period. They are not a validity
+  or trust result; validator acceptance is reported in `validation.credential`.
 
 ### `assertions` (required, nullable)
+- Type: array or null
+- The active manifest's assertions, verbatim as reported by the SDK.
+- MUST be `null` when there is no active manifest or when `--no-assertions` is used.
+- A signed assertion is not necessarily a true assertion.
+
+### `identities` (required)
+- Type: array; empty when the active manifest has no `cawg.identity` assertions.
+- CAWG identity assertions from the active manifest, **decoded but never
+  validated**. The verifier performs no network lookup, so linked-account claims
+  (for example `did:web` identity services) cannot be confirmed.
+- Each claim: `label`, `sig_type`; for identity claims aggregation, `issuer`
+  (the identity service, verbatim), `valid_from`, and `identities` (`type`,
+  `name`, `username`, `uri`, `method`, `provider_id`, `provider_name`,
+  `verified_at`: the time the service says it verified the account); for X.509
+  identity, `certificate` (same shape as a `certificates.chain` entry).
+- Undecodable claims remain listed with null/empty fields; nothing is inferred.
+- A named identity does not establish who captured or created the image, and
+  identities never change `status`.
+
+### `validation` (required, nullable)
 - Type: object or null
-- Reserved for verbatim C2PA assertions.
-- MUST be present and `null` in MVP.
+- MUST be `null` when no manifest report is available.
+- Check fields, established only from explicit SDK codes scoped to the active
+  record. A check without a code is `not_reported`; it is never inferred from
+  `status`.
+  - `binding`, `signature`, `timestamp`: `passed` | `failed` | `mixed` | `not_reported`
+  - `credential`, `timestamp_authority`: `recognized` | `not_accepted` | `mixed` | `not_reported`
+    (validator-policy recognition; not creator reputation or content accuracy)
+- `evidence`: array of SDK validation entries, de-duplicated, in reported order:
+  - `code` (string), `location` (string or null), `explanation` (string or null)
+  - `category`: `success` | `informational` | `failure` | `unspecified`
+  - `scope`: `active` | `ingredient` | `unscoped`
+
+### `history` (required)
+- Type: array; empty when no manifest report or active manifest is available.
+- Records reached by following explicit ingredient references from the active
+  manifest. Order is traversal order, not a chronology of events.
+- Each record: `id`, `relationship` (`current` | `previous` | `source`),
+  `available` (false when a referenced record is absent), `title`, `signer`,
+  `issuer`, `signing_time`, `recording_tool` (strings or null), `actions`
+  (`code`, `when`, `tool`, `actors`), and `validation` with the five check
+  fields scoped to that record only.
+- Absent fields remain `null`; no creator, capture event, time, or device is inferred.
+
+### `--no-manifest`, `--no-assertions`, and `--no-certificates`
+Each flag strips only its field (`manifest_json`, `assertions`, `certificates`).
+The flags are independent. Other context is derived before stripping and
+remains present.
 
 ---
 
@@ -172,3 +243,7 @@ The verifier MUST NOT emit:
 - editorial judgments such as “real”, “fake”, or “authentic”
 - network-derived enrichment
 - raw SDK error messages or stack traces
+
+`validation.evidence[].explanation` is the SDK's validation-status text for a
+reported code. It is not an error message from a failed verification run;
+parse and SDK failures still map only to `C2PA_PARSE_ERROR`.
