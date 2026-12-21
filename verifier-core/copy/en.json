@@ -1,0 +1,156 @@
+{
+    "status": {
+        "VERIFIED_INTACT": {
+            "badge": "Integrity validated",
+            "line": "The signed record checks out and matches this file. This doesn't tell you whether the content is accurate or true.",
+            "summary": "This file matches its signed content record."
+        },
+        "TAMPERED": {
+            "badge": "Validation failed",
+            "line": "The signed record didn't pass the check. This doesn't tell you what changed, or why.",
+            "summary": "The signed record didn't pass the check."
+        },
+        "UNSIGNED": {
+            "badge": "No provenance found",
+            "line": "No supported signed record was found in this file.",
+            "summary": "No supported signed content record was found in this file."
+        },
+        "UNVERIFIABLE": {
+            "badge": "Could not verify",
+            "line": "The check couldn't be finished for this file.",
+            "summary": "The check couldn't be finished."
+        },
+        "UNSUPPORTED": {
+            "badge": "Unsupported",
+            "line": "This file type isn't supported. JPEG, PNG, WebP, GIF, TIFF, WAV, and PDF files can be checked.",
+            "summary": "This file type cannot be checked here."
+        }
+    },
+    "resultContext": {
+        "VERIFIED_INTACT": "The signed record matches this file. It doesn't show whether the content is true.",
+        "TAMPERED": "The signed record didn't pass the check. That alone doesn't mean anyone meant to deceive.",
+        "UNSIGNED": "No supported signed record was found. That does not mean the content is fake or edited.",
+        "UNVERIFIABLE": "The check couldn't be finished. It says nothing about the content itself.",
+        "UNSUPPORTED": "This file type can't be checked by CalvinVerify."
+    },
+    "reasons": {
+        "UNSUPPORTED_MIME": "Unsupported file format.",
+        "C2PA_PARSE_ERROR": "The record in this file couldn't be read.",
+        "C2PA_NO_MANIFEST": "No supported signed content record was found in this file.",
+        "WASM_INIT_FAILED": "The verifier could not start.",
+        "UNEXPECTED_ERROR": "The check could not be completed."
+    },
+    "inspection": {
+        "activeRecord": "This file's record",
+        "hashCheck": "File contents check",
+        "ingredientRecord": "A source's record",
+        "sdkReport": "Check result",
+        "location": "Part of the record:",
+        "noFindings": "The check didn't say which part failed. The raw report has the full details.",
+        "trustNote": "Signer recognition not established",
+        "trustExplanation": "This result comes from the verification library. This beta does not load a separate signer trust list or add custom trusted certificates. An unrecognized credential is not evidence that the signer is dishonest, and recognition is separate from cryptographic integrity.",
+        "details": "Validation details",
+        "binding": "File binding",
+        "signature": "Signature check",
+        "credential": "Credential recognition",
+        "timestamp": "Timestamp check",
+        "passed": "Passed",
+        "failed": "Did not pass",
+        "mixed": "Mixed results",
+        "not_reported": "Not reported",
+        "bindingMatch": "Matches the file",
+        "timestampRecognized": "Valid, from a recognized time service",
+        "timestampNotAccepted": "Valid, but the time service isn't recognized",
+        "timestampMixed": "Valid, with mixed results for the time service",
+        "timestampNotReported": "Valid; no result for the time service",
+        "recognized": "Recognized",
+        "not_accepted": "Recognition not established",
+        "sdkBasis": "These results come straight from the check. \"Not reported\" means no result was given; it isn't a pass or a fail.",
+        "sdkExplanation": "Original message:",
+        "sdkCode": "Code:",
+        "messages": {
+            "assertion.dataHash.mismatch": "The file's contents don't match what the signed record expects.",
+            "claimSignature.mismatch": "The record's signature isn't valid.",
+            "claimSignature.missing": "The record is missing a required signature.",
+            "claimSignature.outsideValidity": "The signing certificate wasn't valid when the record was signed.",
+            "signingCredential.untrusted": "The verification library did not establish recognition of this signing credential.",
+            "signingCredential.invalid": "The signing certificate doesn't meet the rules for signing.",
+            "signingCredential.ocsp.revoked": "The issuer says this certificate was cancelled.",
+            "signingCredential.ocsp.skipped": "The online check for cancelled certificates was skipped.",
+            "signingCredential.ocsp.inaccessible": "This tool couldn't get the list of cancelled certificates.",
+            "ingredient.unknownProvenance": "No supported signed record was found for one of the sources used to make this file.",
+            "ingredient.manifest.missing": "The record for one of this file's sources is missing.",
+            "assertion.inaccessible": "Part of the record couldn't be read.",
+            "assertion.hashedURI.mismatch": "Part of the record has changed since it was signed.",
+            "timeStamp.untrusted": "The time service that stamped this record isn't on the recognized list.",
+            "timeStamp.mismatch": "The time stamp doesn't match the signed record.",
+            "timeStamp.outsideValidity": "The time stamp's certificate wasn't valid at that time.",
+            "algorithm.deprecated": "The record uses an older security method that's no longer recommended.",
+            "cawg.validation_skipped": "This record has identity details that this tool doesn't check."
+        }
+    },
+    "certificates": {
+        "heading": "Certificate chain",
+        "note": "Listed as included with the signature, starting with the signer's certificate. The dates are when each certificate was meant to be used. Whether the signer is recognized is shown in the summary above.",
+        "subject": "Subject",
+        "organization": "Organization",
+        "issuer": "Issued by",
+        "serialNumber": "Serial number",
+        "validFrom": "Valid from",
+        "validUntil": "Valid until",
+        "signingCertificate": "Signing certificate",
+        "issuingCertificate": "Issuing certificate"
+    },
+    "identity": {
+        "heading": "Identity claims",
+        "reported": "Not confirmed",
+        "note": "This is identity information written into the file. This tool can't confirm it, because that would mean contacting the identity service online. Even if it's accurate, it doesn't prove who created the content.",
+        "linkedAccounts": "Linked accounts",
+        "certificateIdentity": "Certificate identity",
+        "otherClaim": "Identity claim",
+        "service": "Identity service named",
+        "issued": "Date issued",
+        "account": "Account",
+        "method": "How it was checked",
+        "verifiedAt": "Service says it checked on",
+        "signedBy": "Signed by",
+        "unreadable": "The identity information could not be read."
+    },
+    "history": {
+        "heading": "Provenance history",
+        "reported": "Unconfirmed history",
+        "thisFile": "This file",
+        "sourceRecord": "Source record",
+        "earlierRecord": "Earlier record",
+        "untitled": "Untitled record",
+        "recordedActions": "Recorded actions",
+        "note": "This file's record comes first, then the records it was made from. The history may be incomplete, and a signer isn't necessarily the person who made the content.",
+        "invalidNote": "The check didn't pass, so treat this history as unconfirmed.",
+        "empty": "This file has no readable history.",
+        "current": "This file's record",
+        "previous": "An earlier version of this file",
+        "source": "Used as a source",
+        "missing": "Record not available",
+        "actor": "Recorded actor",
+        "tool": "Recorded tool",
+        "signer": "Signing credential",
+        "issuer": "Certificate issuer",
+        "signingTime": "Reported signing time",
+        "actionTime": "Recorded action time",
+        "reference": "Record reference",
+        "unknownSigner": "Not given",
+        "noActions": "No edits or other actions were recorded.",
+        "actions": {
+            "c2pa.created": "Created",
+            "c2pa.captured": "Captured",
+            "c2pa.edited": "Edited",
+            "c2pa.cropped": "Cropped",
+            "c2pa.resized": "Resized",
+            "c2pa.opened": "Opened source",
+            "c2pa.placed": "Placed content",
+            "c2pa.published": "Published",
+            "c2pa.converted": "Converted",
+            "c2pa.saved": "Saved"
+        }
+    }
+}

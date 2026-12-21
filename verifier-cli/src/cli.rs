@@ -6,7 +6,7 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "calverify",
-    about = "Verify C2PA integrity for a single image or batch-verify a directory of images",
+    about = "Verify C2PA integrity for a single media file or batch-verify a directory",
     version
 )]
 pub struct Cli
@@ -18,7 +18,7 @@ pub struct Cli
     #[arg(short = 'R', long)]
     pub recursive: bool,
 
-    /// Glob pattern filter (only applied to image candidates)
+    /// Glob pattern filter (only applied to supported media candidates)
     /// Examples:
     ///   --glob '*.jpg'
     ///   --glob '**/*.{jpg,jpeg,png}'
@@ -29,6 +29,14 @@ pub struct Cli
     /// Strip manifest_json from output (keeps status/reason/etc.)
     #[arg(long)]
     pub no_manifest: bool,
+
+    /// Strip assertions from output (verbatim active-manifest assertions; other context is kept)
+    #[arg(long)]
+    pub no_assertions: bool,
+
+    /// Strip the signer's certificate chain from output (other context is kept)
+    #[arg(long)]
+    pub no_certificates: bool,
 
     /// Output format
     #[arg(long, value_enum, default_value_t = OutputFormat::JsonPretty)]

@@ -55,7 +55,7 @@ fn verified_intact_fixture_matches_expected_status()
     let path = fixture_path("verified_intact.jpg");
     let record = single_record(&path, &[], 0);
 
-    assert_eq!(record["schema_version"], "1.0");
+    assert_eq!(record["schema_version"], "1.1");
     assert_eq!(record["status"], "VERIFIED_INTACT");
     assert!(record["reason"].is_null());
     assert_eq!(record["media_type"], "image/jpeg");
@@ -68,9 +68,11 @@ fn verified_intact_fixture_matches_expected_status()
     assert_eq!(checks[0]["result"], "pass");
 
     assert_eq!(record["warnings"], Value::Array(vec![]));
-    assert!(record["signer"].is_null());
-    assert!(record["certificates"].is_null());
-    assert!(record["assertions"].is_null());
+    assert!(record["signer"].is_object());
+    assert!(record["certificates"]["chain"][0]["subject"].is_string());
+    assert!(record["assertions"].is_array());
+    assert!(record["validation"]["evidence"].is_array());
+    assert_eq!(record["history"][0]["relationship"], "current");
 }
 
 #[test]
@@ -82,6 +84,9 @@ fn unsigned_fixture_matches_expected_status_and_reason()
     assert_eq!(record["status"], "UNSIGNED");
     assert_eq!(record["reason"], "C2PA_NO_MANIFEST");
     assert!(record["manifest_json"].is_null());
+    assert!(record["signer"].is_null());
+    assert!(record["validation"].is_null());
+    assert_eq!(record["history"], Value::Array(vec![]));
 
     let checks = record["checks"].as_array().expect("checks must be an array");
     assert_eq!(checks.len(), 1);
@@ -126,6 +131,32 @@ fn no_manifest_flag_strips_manifest_json_for_verified_file()
 
     assert_eq!(record["status"], "VERIFIED_INTACT");
     assert!(record["manifest_json"].is_null());
+
+    // Derived context is computed before the report is stripped.
+    assert!(record["validation"].is_object());
+    assert!(record["assertions"].is_array());
+}
+
+#[test]
+fn no_assertions_flag_strips_only_assertions()
+{
+    let path = fixture_path("verified_intact.jpg");
+    let record = single_record(&path, &["--no-assertions"], 0);
+
+    assert!(record["assertions"].is_null());
+    assert!(record["manifest_json"].is_string());
+    assert!(record["signer"].is_object());
+}
+
+#[test]
+fn no_certificates_flag_strips_only_certificates()
+{
+    let path = fixture_path("verified_intact.jpg");
+    let record = single_record(&path, &["--no-certificates"], 0);
+
+    assert!(record["certificates"].is_null());
+    assert!(record["signer"].is_object());
+    assert!(record["validation"].is_object());
 }
 
 #[test]
@@ -138,6 +169,6 @@ fn non_image_file_is_filtered_out_and_triggers_no_match_error()
         .unwrap()
         .arg(tmp.path())
         .assert()
-        .code(32)
+        .code(66)
         .stderr(predicate::str::contains("No matching files found."));
 }

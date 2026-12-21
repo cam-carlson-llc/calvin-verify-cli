@@ -32,130 +32,136 @@ fn copy_fixture(src_name: &str, dest_dir: &std::path::Path, dest_name: &str)
     });
 }
 
-#[test]
-fn single_verified_intact_returns_zero()
+fn calverify() -> Command
 {
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .arg(fixture_path("verified_intact.jpg"))
-        .assert()
-        .code(0);
+    Command::cargo_bin("calverify").expect("binary 'calverify' should build")
+}
+
+/// Verifies a temporary folder holding the named fixtures and returns its exit code assertion.
+fn verify_folder_of(fixtures: &[&str]) -> assert_cmd::assert::Assert
+{
+    let cwd = tempdir().expect("temp dir should be created");
+    let input_dir = cwd.path().join("input");
+    fs::create_dir_all(&input_dir).expect("input directory should be created");
+
+    for (i, name) in fixtures.iter().enumerate()
+    {
+        copy_fixture(name, &input_dir, &format!("{}-{}", i, name));
+    }
+
+    calverify().current_dir(cwd.path()).arg(&input_dir).assert()
 }
 
 #[test]
-fn single_unsigned_returns_zero()
+fn single_clean_results_return_zero()
 {
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .arg(fixture_path("unsigned.jpg"))
-        .assert()
-        .code(0);
+    for name in ["verified_intact.jpg", "unsigned.jpg"]
+    {
+        calverify().arg(fixture_path(name)).assert().code(0);
+    }
 }
 
 #[test]
 fn single_unverifiable_returns_one()
 {
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .arg(fixture_path("truncated.jpg"))
-        .assert()
-        .code(1);
+    calverify().arg(fixture_path("truncated.jpg")).assert().code(1);
 }
 
 #[test]
 fn single_tampered_returns_two()
 {
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .arg(fixture_path("tampered.jpg"))
-        .assert()
-        .code(2);
+    calverify().arg(fixture_path("tampered.jpg")).assert().code(2);
 }
 
 #[test]
-fn empty_directory_returns_thirty_two()
+fn batch_of_clean_results_returns_zero()
+{
+    verify_folder_of(&["verified_intact.jpg", "verified_intact.jpg"]).code(0);
+    verify_folder_of(&["verified_intact.jpg", "unsigned.jpg"]).code(0);
+}
+
+#[test]
+fn batch_returns_the_same_code_as_its_worst_single_file()
+{
+    verify_folder_of(&["verified_intact.jpg", "truncated.jpg"]).code(1);
+    verify_folder_of(&["truncated.jpg", "truncated.jpg"]).code(1);
+    verify_folder_of(&["verified_intact.jpg", "tampered.jpg"]).code(2);
+    verify_folder_of(&["tampered.jpg", "truncated.jpg", "unsigned.jpg"]).code(2);
+}
+
+#[test]
+fn invalid_arguments_return_sixty_four()
 {
     let cwd = tempdir().expect("temp dir should be created");
-    let empty_dir = cwd.path().join("empty");
 
-    fs::create_dir_all(&empty_dir).expect("empty directory should be created");
-
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .current_dir(cwd.path())
-        .arg(&empty_dir)
-        .assert()
-        .code(32);
+    calverify().arg(cwd.path()).args(["--glob", "["]).assert().code(64);
+    calverify().arg(cwd.path()).arg("--not-an-option").assert().code(64);
+    calverify().assert().code(64);
 }
 
 #[test]
-fn batch_uniform_verified_intact_returns_zero_zero()
+fn missing_input_returns_sixty_six()
 {
     let cwd = tempdir().expect("temp dir should be created");
-    let input_dir = cwd.path().join("input");
 
-    fs::create_dir_all(&input_dir).expect("input directory should be created");
-    copy_fixture("verified_intact.jpg", &input_dir, "a.jpg");
-    copy_fixture("verified_intact.jpg", &input_dir, "b.jpg");
-
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .current_dir(cwd.path())
-        .arg(&input_dir)
-        .assert()
-        .code(0);
+    calverify().arg(cwd.path().join("does-not-exist.jpg")).assert().code(66);
 }
 
 #[test]
-fn batch_mixed_unsigned_and_verified_still_returns_zero_zero()
+fn empty_directory_returns_sixty_six()
 {
     let cwd = tempdir().expect("temp dir should be created");
-    let input_dir = cwd.path().join("input");
 
-    fs::create_dir_all(&input_dir).expect("input directory should be created");
-    copy_fixture("verified_intact.jpg", &input_dir, "verified.jpg");
-    copy_fixture("unsigned.jpg", &input_dir, "unsigned.jpg");
-
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .current_dir(cwd.path())
-        .arg(&input_dir)
-        .assert()
-        .code(0);
+    calverify().arg(cwd.path()).assert().code(66);
 }
 
+#[cfg(unix)]
 #[test]
-fn batch_with_unverifiable_and_verified_returns_eleven()
+fn unreadable_file_in_batch_returns_sixty_six()
 {
+    use std::os::unix::fs::PermissionsExt;
+
     let cwd = tempdir().expect("temp dir should be created");
     let input_dir = cwd.path().join("input");
-
     fs::create_dir_all(&input_dir).expect("input directory should be created");
-    copy_fixture("verified_intact.jpg", &input_dir, "verified.jpg");
-    copy_fixture("truncated.jpg", &input_dir, "truncated.jpg");
+    copy_fixture("unsigned.jpg", &input_dir, "readable.jpg");
+    copy_fixture("unsigned.jpg", &input_dir, "locked.jpg");
 
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .current_dir(cwd.path())
-        .arg(&input_dir)
-        .assert()
-        .code(11);
+    let locked = input_dir.join("locked.jpg");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))
+        .expect("permissions should be settable");
+
+    // Root ignores file permissions, so there is nothing to observe there.
+    if fs::read(&locked).is_ok()
+    {
+        eprintln!("skipping: running with permission to read a mode 000 file");
+        return;
+    }
+
+    calverify().arg(&input_dir).assert().code(66);
+    calverify().arg(&locked).assert().code(66);
 }
 
 #[test]
-fn batch_with_tampered_and_verified_returns_twenty_one()
+fn sort_to_path_that_is_a_file_returns_seventy_three()
 {
     let cwd = tempdir().expect("temp dir should be created");
-    let input_dir = cwd.path().join("input");
+    let not_a_dir = cwd.path().join("taken");
+    fs::write(&not_a_dir, b"").expect("placeholder file should be written");
 
-    fs::create_dir_all(&input_dir).expect("input directory should be created");
-    copy_fixture("verified_intact.jpg", &input_dir, "verified.jpg");
-    copy_fixture("tampered.jpg", &input_dir, "tampered.jpg");
-
-    Command::cargo_bin("calverify")
-        .expect("binary 'calverify' should build")
-        .current_dir(cwd.path())
-        .arg(&input_dir)
+    calverify()
+        .arg(fixture_path("verified_intact.jpg"))
+        .arg("--sort-to")
+        .arg(&not_a_dir)
         .assert()
-        .code(21);
+        .code(73);
+}
+
+#[test]
+fn help_and_version_succeed()
+{
+    for flag in ["--help", "--version"]
+    {
+        calverify().arg(flag).assert().success();
+    }
 }

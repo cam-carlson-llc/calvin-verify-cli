@@ -100,7 +100,7 @@ fn is_supported_image_ext(path: &Path) -> bool
 
     match ext.to_ascii_lowercase().as_str()
     {
-        "jpg" | "jpeg" | "png" => true,
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "tif" | "tiff" | "wav" | "pdf" => true,
         _ => false,
     }
 }

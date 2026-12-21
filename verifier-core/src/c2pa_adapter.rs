@@ -11,7 +11,25 @@ pub enum C2paOutcome
     Invalid,
 }
 
-pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<(C2paOutcome, String), String>
+#[derive(Debug, Clone)]
+pub struct C2paReport
+{
+    pub outcome: C2paOutcome,
+    pub manifest_json: String,
+
+    /// Active signer's certificate chain (PEM), which the SDK omits from its JSON report.
+    pub cert_chain: Option<String>,
+}
+
+impl C2paReport
+{
+    fn unsigned() -> Self
+    {
+        C2paReport { outcome: C2paOutcome::Unsigned, manifest_json: String::new(), cert_chain: None }
+    }
+}
+
+pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, String>
 {
     let stream = Cursor::new(bytes);
 
@@ -35,7 +53,7 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<(C2paOutcome, Strin
 
             if is_unsigned
             {
-                return Ok((C2paOutcome::Unsigned, String::new()));
+                return Ok(C2paReport::unsigned());
             }
 
             return Err("C2PA_PARSE_ERROR".to_string());
@@ -44,7 +62,7 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<(C2paOutcome, Strin
 
     if reader.active_manifest().is_none()
     {
-        return Ok((C2paOutcome::Unsigned, String::new()));
+        return Ok(C2paReport::unsigned());
     }
 
     let state = reader.validation_state();
@@ -56,7 +74,10 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<(C2paOutcome, Strin
         ValidationState::Invalid => C2paOutcome::Invalid,
     };
 
-    let manifest_json = reader.json();
+    let cert_chain = reader.active_manifest()
+        .and_then(|m| m.signature_info())
+        .map(|info| info.cert_chain().to_string())
+        .filter(|pem| !pem.is_empty());
 
-    Ok((outcome, manifest_json))
+    Ok(C2paReport { outcome, manifest_json: reader.json(), cert_chain })
 }

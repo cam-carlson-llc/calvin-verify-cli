@@ -18,7 +18,7 @@ cp "${OUT_DIR}/verified_intact.jpg" "${OUT_DIR}/tampered.jpg"
 printf "C2PA_TAMPER_APPEND" >> "${OUT_DIR}/tampered.jpg"
 
 echo "[UNSIGNED] Download known unsigned JPEG"
-curl -fsSL "https://upload.wikimedia.org/wikipedia/commons/3/3f/JPEG_example_flower.jpg" \
+curl -fsSL -A "c2pa-test-fixtures/1.0" "https://upload.wikimedia.org/wikipedia/commons/3/3f/JPEG_example_flower.jpg" \
     -o "${OUT_DIR}/unsigned.jpg"
 
 echo "[UNVERIFIABLE] Hard truncate signed image"

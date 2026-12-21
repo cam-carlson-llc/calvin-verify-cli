@@ -3,8 +3,19 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 mod c2pa_adapter;
+pub mod certificates;
+pub mod copy;
+pub mod identity;
+pub mod inspection;
 
-pub const SCHEMA_VERSION: &str = "1.0";
+pub use certificates::{CertificateInfo, Certificates};
+pub use identity::{IdentityClaim, ReportedIdentity};
+pub use inspection::{
+    CheckOutcome, CheckSummary, EvidenceCategory, EvidenceScope, HistoryAction, HistoryRecord,
+    HistoryRelationship, Inspection, PolicyOutcome, SignerInfo, Validation, ValidationEvidence,
+};
+
+pub const SCHEMA_VERSION: &str = "1.1";
 // -----------------------------------------------------------------------------
 // VERIFICATION SEMANTICS (MVP)
 // -----------------------------------------------------------------------------
@@ -23,11 +34,15 @@ pub const SCHEMA_VERSION: &str = "1.0";
 //     No active C2PA manifest was found.
 //
 // - UNSUPPORTED:
-//     The input could not be evaluated (unsupported format, parse error, SDK failure).
+//     The input format is not supported (MIME not detected as a supported media format).
 //
 // - UNVERIFIABLE:
 //     verification could not complete due to parse/validation error (corrupt/malformed provenance or SDK failure). 
 //     No trust semantics.
+//
+// Schema 1.1 adds structured context read from the SDK's manifest report
+// (signer, assertions, identities, validation, history) and the signer's certificate chain.
+// These fields never alter status.
 // -----------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -97,13 +112,13 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
 {
     let detected = detect_mime(bytes).map(|s| s.to_string());
 
-    let (status, reason, manifest_json, check_result) = match detected.as_deref()
+    let (status, reason, manifest_json, check_result, cert_chain) = match detected.as_deref()
     {
         Some(mime) =>
         {
             match c2pa_adapter::verify_c2pa_bytes(mime, bytes)
             {
-                Ok((outcome, manifest_json)) =>
+                Ok(c2pa_adapter::C2paReport { outcome, manifest_json, cert_chain }) =>
                 {
                     let status = match outcome
                     {
@@ -144,7 +159,7 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
                             CheckResult::Fail,
                     };
 
-                    (status, reason, manifest_json, check_result)
+                    (status, reason, manifest_json, check_result, cert_chain)
                 }
 
                 Err(_e) =>
@@ -153,7 +168,8 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
                         VerificationStatus::Unverifiable,
                         Some(VerificationReason::C2paParseError),
                         None,
-                        CheckResult::Warn
+                        CheckResult::Warn,
+                        None
                     )
                 }
             }
@@ -164,10 +180,15 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
                 VerificationStatus::Unsupported,
                 Some(VerificationReason::UnsupportedMime),
                 None,
-                CheckResult::Warn
+                CheckResult::Warn,
+                None
             )
         }
     };
+
+    let inspection = manifest_json.as_deref()
+        .map(inspection::inspect_manifest_json)
+        .unwrap_or_default();
 
     VerificationResult
     {
@@ -188,9 +209,12 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
         ],
         warnings: vec![],
 
-        signer: None,
-        certificates: None,
-        assertions: None,
+        signer: inspection.signer,
+        certificates: cert_chain.as_deref().and_then(certificates::certificate_chain),
+        assertions: inspection.assertions,
+        identities: inspection.identities,
+        validation: inspection.validation,
+        history: inspection.history,
     }
 }
 
@@ -205,10 +229,21 @@ pub fn verify_image_json(bytes: &[u8]) -> String
 #[wasm_bindgen]
 pub fn verify_image(bytes: &[u8]) -> JsValue
 {
-    let result = verify_image_internal(bytes);
+    to_js(&verify_image_internal(bytes))
+}
 
-    serde_wasm_bindgen::to_value(&result)
-        .expect("Failed to serialize VerificationResult to JsValue")
+/// Derive schema 1.1 context from a stored manifest report.
+#[wasm_bindgen]
+pub fn inspect_manifest(manifest_json: &str) -> JsValue
+{
+    to_js(&inspection::inspect_manifest_json(manifest_json))
+}
+
+// JSON-compatible: None becomes null and maps become plain objects, matching the CLI's JSON.
+fn to_js<T: Serialize>(value: &T) -> JsValue
+{
+    value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .expect("Failed to serialize verifier output to JsValue")
 }
 
 pub fn verify_image_result(bytes: &[u8]) -> VerificationResult
@@ -236,6 +271,22 @@ fn detect_mime(bytes: &[u8]) -> Option<&'static str>
         return Some("image/png");
     }
 
+    if bytes.starts_with(b"%PDF-") {
+        return Some("application/pdf");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
+        return Some("image/tiff");
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") {
+        return match &bytes[8..12] {
+            b"WEBP" => Some("image/webp"),
+            b"WAVE" => Some("audio/wav"),
+            _ => None,
+        };
+    }
     None
 }
 
@@ -253,9 +304,13 @@ pub struct VerificationResult
     pub checks: Vec<VerificationCheck>,
     pub warnings: Vec<VerificationWarning>,
 
-    pub signer: Option<serde_json::Value>,
-    pub certificates: Option<serde_json::Value>,
-    pub assertions: Option<serde_json::Value>,
+    pub signer: Option<SignerInfo>,
+    pub certificates: Option<Certificates>,
+    pub assertions: Option<Vec<serde_json::Value>>,
+    pub identities: Vec<IdentityClaim>,
+
+    pub validation: Option<Validation>,
+    pub history: Vec<HistoryRecord>,
 }
 
 #[cfg(test)]
@@ -309,7 +364,31 @@ mod tests
     #[test]
     fn deterministic_unverifiable()
     {
-        let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/level2/corrupt.jpg");
+        let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/level2/binary_diff_but_signed.jpg");
         assert_deterministic(&bytes, 50);
+    }
+}
+
+#[cfg(test)]
+mod media_detection_tests {
+    use super::detect_mime;
+    #[test]
+    fn recognizes_supported_containers_from_bytes() {
+        for (bytes, mime) in [
+            (&b"%PDF-"[..], "application/pdf"),
+            (&b"GIF87a"[..], "image/gif"),
+            (&b"GIF89a"[..], "image/gif"),
+            (&b"II\x2a\x00"[..], "image/tiff"),
+            (&b"MM\x00\x2a"[..], "image/tiff"),
+            (&b"RIFF\x04\x00\x00\x00WEBP"[..], "image/webp"),
+            (&b"RIFF\x04\x00\x00\x00WAVE"[..], "audio/wav"),
+        ] {
+            assert_eq!(detect_mime(bytes), Some(mime));
+            for length in 0..bytes.len() {
+                assert_eq!(detect_mime(&bytes[..length]), None);
+            }
+        }
+        assert_eq!(detect_mime(b"RIFF\x04\x00\x00\x00AVI "), None);
+        assert_eq!(detect_mime(b"not actually a picture.webp"), None);
     }
 }

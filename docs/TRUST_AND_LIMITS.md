@@ -52,7 +52,7 @@ This system distinguishes **cryptographic verification** from **trust evaluation
 - **Trust** would answer (out of scope):  
   *Should the signer, certificate authority, or issuing ecosystem be trusted?*
 
-In the MVP:
+In this version:
 
 - Verification results reflect **technical outcomes only**
 - No trust relationships, reputations, allowlists, or policies are evaluated
@@ -89,18 +89,13 @@ Disallowed language:
 
 ---
 
-## 7. Legal & Reputational Safety
+## 7. Role
 
-Design choices intentionally minimize:
-- Liability exposure
-- Platform friction
-- Regulatory ambiguity
-
-The verifier functions as an inspection tool, not a certification service.
+The verifier is an inspection tool, not a certification service.
 
 ---
 
-## 8. Internal Guiding Principle
+## 8. Guiding Principle
 
 “We surface cryptographic facts.
 We do not arbitrate reality.”

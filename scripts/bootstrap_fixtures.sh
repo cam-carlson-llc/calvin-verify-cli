@@ -35,7 +35,7 @@ cleanup()
 trap cleanup EXIT
 
 
-for _ in {1..50}
+for _ in {1..150}
 do
     if curl -fsSL "http://localhost:1337/" >/dev/null 2>&1
     then

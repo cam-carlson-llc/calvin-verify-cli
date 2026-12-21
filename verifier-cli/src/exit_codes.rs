@@ -4,170 +4,150 @@ use std::process::ExitCode;
 use verifier_core::VerificationStatus;
 
 /*
-EXIT CODE CONTRACT (MVP)
+EXIT CODE CONTRACT
 
-Single file:
-  0 = VERIFIED_INTACT or UNSIGNED (no integrity failures)
-  1 = UNVERIFIABLE or UNSUPPORTED
-  2 = TAMPERED
-  3 = CLI/runtime error
+One code means one thing, for a single file or a whole batch. A batch reports
+its worst outcome, and a tool error outranks any verification result, so an
+incomplete run can never look clean.
 
-Batch (directory/multiple files): XY
-  X (severity):
-    0 = no integrity failures (only VERIFIED_INTACT / UNSIGNED)
-    1 = at least one UNVERIFIABLE/UNSUPPORTED
-    2 = at least one TAMPERED
-    3 = CLI/runtime error
+Verification results (every input was read and every output written):
+  0 = only VERIFIED_INTACT or UNSIGNED
+  1 = at least one UNVERIFIABLE or UNSUPPORTED, none TAMPERED
+  2 = at least one TAMPERED
 
-  Y (composition):
-    0 = uniform (all same status) OR X=0 (forced to 0)
-    1 = mixed statuses
-    2 = empty (no matched files)
-    3 = partial errors during processing (read/write/serialize/etc.)
-
-Invariant:
-  If X == 0, then Y is forced to 0 for simplicity.
+Tool errors (values from BSD sysexits.h):
+  64 EX_USAGE     invalid arguments (unknown option, invalid --glob)
+  66 EX_NOINPUT   input missing, unreadable, or no files matched
+  73 EX_CANTCREAT report or --sort-to directory could not be created
+  74 EX_IOERR     writing the report or copying a file failed mid-run
 */
 
-#[derive(Copy, Clone, Debug)]
+// Declared in ascending order, so the derived ordering ranks outcomes by severity.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Exit
+{
+    Clean = 0,
+    Unverified = 1,
+    Tampered = 2,
+    Usage = 64,
+    NoInput = 66,
+    CantCreate = 73,
+    IoError = 74,
+}
+
+impl From<Exit> for ExitCode
+{
+    fn from(exit: Exit) -> Self
+    {
+        ExitCode::from(exit as u8)
+    }
+}
+
+/// Collects what happened across a run so the final code reflects the worst of it.
+#[derive(Copy, Clone, Debug, Default)]
 pub struct ExitTally
 {
-    matched: usize,
-
-    // status presence (for composition)
-    saw_intact: bool,
-    saw_unsigned: bool,
-    saw_tampered: bool,
-    saw_unverifiable_or_unsupported: bool,
-
-    // severity counters
-    tampered: usize,
-    unverifiable_or_unsupported: usize,
-
-    // operational issues while processing (read errors, serialize errors, write errors)
-    pub partial_errors: bool,
+    worst_result: Option<Exit>,
+    input_errors: bool,
+    output_errors: bool,
 }
 
 impl ExitTally
 {
-    pub fn new(matched: usize) -> Self
-    {
-        Self
-        {
-            matched,
-
-            saw_intact: false,
-            saw_unsigned: false,
-            saw_tampered: false,
-            saw_unverifiable_or_unsupported: false,
-
-            tampered: 0,
-            unverifiable_or_unsupported: 0,
-
-            partial_errors: false,
-        }
-    }
-
     pub fn observe_result(&mut self, status: &VerificationStatus)
     {
-        match status
+        let exit = match status
         {
-            VerificationStatus::VerifiedIntact =>
-            {
-                self.saw_intact = true;
-            }
+            VerificationStatus::VerifiedIntact | VerificationStatus::Unsigned => Exit::Clean,
+            VerificationStatus::Unverifiable | VerificationStatus::Unsupported => Exit::Unverified,
+            VerificationStatus::Tampered => Exit::Tampered,
+        };
 
-            VerificationStatus::Unsigned =>
-            {
-                self.saw_unsigned = true;
-            }
+        self.worst_result = self.worst_result.max(Some(exit));
+    }
 
-            VerificationStatus::Tampered =>
-            {
-                self.tampered += 1;
-                self.saw_tampered = true;
-            }
+    /// An input file could not be read, so it has no result.
+    pub fn observe_input_error(&mut self)
+    {
+        self.input_errors = true;
+    }
 
-            VerificationStatus::Unsupported | VerificationStatus::Unverifiable =>
-            {
-                self.unverifiable_or_unsupported += 1;
-                self.saw_unverifiable_or_unsupported = true;
-            }
+    /// The report or a sorted copy could not be written.
+    pub fn observe_output_error(&mut self)
+    {
+        self.output_errors = true;
+    }
+
+    pub fn exit(&self) -> Exit
+    {
+        if self.output_errors
+        {
+            return Exit::IoError;
         }
-    }
 
-    fn distinct_status_count(&self) -> usize
-    {
-        let mut n = 0;
+        if self.input_errors
+        {
+            return Exit::NoInput;
+        }
 
-        if self.saw_intact { n += 1; }
-        if self.saw_unsigned { n += 1; }
-        if self.saw_tampered { n += 1; }
-        if self.saw_unverifiable_or_unsupported { n += 1; }
-
-        n
+        self.worst_result.unwrap_or(Exit::NoInput)
     }
 }
 
-// X digit: severity class (0/1/2/3)
-fn compute_severity_digit(t: &ExitTally) -> u8
+#[cfg(test)]
+mod tests
 {
-    if t.tampered > 0
+    use super::*;
+
+    fn tally_of(statuses: &[VerificationStatus]) -> ExitTally
     {
-        return 2;
+        let mut tally = ExitTally::default();
+        statuses.iter().for_each(|s| tally.observe_result(s));
+        tally
     }
 
-    if t.unverifiable_or_unsupported > 0
+    #[test]
+    fn worst_result_wins()
     {
-        return 1;
+        use VerificationStatus::*;
+
+        assert_eq!(tally_of(&[VerifiedIntact, Unsigned]).exit(), Exit::Clean);
+        assert_eq!(tally_of(&[VerifiedIntact, Unverifiable]).exit(), Exit::Unverified);
+        assert_eq!(tally_of(&[Unsupported, Tampered, Unsigned]).exit(), Exit::Tampered);
+        assert_eq!(tally_of(&[Tampered, VerifiedIntact]).exit(), Exit::Tampered);
     }
 
-    0
-}
-
-// Y digit: composition (0/1/2/3)
-fn compute_composition_digit(t: &ExitTally) -> u8
-{
-    if t.matched == 0
+    #[test]
+    fn single_file_and_batch_share_codes()
     {
-        return 2; // empty
+        use VerificationStatus::*;
+
+        assert_eq!(tally_of(&[Tampered]).exit(), tally_of(&[Tampered, Tampered]).exit());
+        assert_eq!(tally_of(&[Unverifiable]).exit(), tally_of(&[Unverifiable, Unsigned]).exit());
     }
 
-    if t.partial_errors
+    #[test]
+    fn tool_errors_outrank_results()
     {
-        return 3; // partial
+        let mut tally = tally_of(&[VerificationStatus::Tampered]);
+        tally.observe_input_error();
+        assert_eq!(tally.exit(), Exit::NoInput);
+
+        tally.observe_output_error();
+        assert_eq!(tally.exit(), Exit::IoError);
     }
 
-    if t.distinct_status_count() <= 1
+    #[test]
+    fn unreadable_file_alone_is_not_clean()
     {
-        return 0; // uniform
+        let mut tally = tally_of(&[VerificationStatus::Unsigned]);
+        tally.observe_input_error();
+        assert_eq!(tally.exit(), Exit::NoInput);
     }
 
-    1 // mixed
-}
-
-pub fn finalize_exit_code(t: &ExitTally) -> ExitCode
-{
-    let x = compute_severity_digit(t);
-
-    // Single-file mode: just the severity digit.
-    if t.matched == 1
+    #[test]
+    fn nothing_observed_is_no_input()
     {
-        return ExitCode::from(x);
+        assert_eq!(ExitTally::default().exit(), Exit::NoInput);
     }
-
-    let mut y = compute_composition_digit(t);
-
-    // Invariant: if severity is 0, composition doesn't matter.
-    if x == 0
-    {
-        y = 0;
-    }
-
-    ExitCode::from(x * 10 + y)
-}
-
-pub fn exit_code_runtime_error(composition_digit: u8) -> ExitCode
-{
-    ExitCode::from(30 + composition_digit)
 }
