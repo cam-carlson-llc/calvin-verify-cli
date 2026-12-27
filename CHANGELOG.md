@@ -2,7 +2,33 @@
 
 All notable changes to `calverify` are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.2.0]
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- Check several files and folders at once: `calverify a.jpg b.png scans/`. Use `-` to read a piped file.
+- Short, colored results in the terminal, with a summary after a batch. Add `--verbose` for full details.
+- `--only` lists just the results you want, such as `--only tampered`.
+- `--quiet` prints only errors, for scripts that use the exit code.
+- Tab completion for common shells and a manual page.
+- Each release includes the license notices of the open-source libraries built into calverify.
+
+### Changed
+
+- In a terminal, results are now text instead of JSON. Piped and saved output is still JSON.
+- A file you name directly is always checked, even if its extension isn't recognized.
+- JSON output is now schema 1.2, which adds one new reason: `C2PA_REMOTE_MANIFEST`.
+
+### Fixed
+
+- An unchanged file is no longer reported as `TAMPERED` just because its signing certificate has since expired.
+- Checking the same file twice now gives identical JSON.
+- A file whose record is stored online now says so, instead of saying the record couldn't be read.
+- `--sort-to` no longer checks its own copies when run again.
+- `--glob` now accepts patterns like `*.{jpg,png}` and plain file names like `cat*.jpg`.
+- The README now describes `UNSUPPORTED` and the `certificates` field correctly, and explains how to open a downloaded binary on macOS.
+
+## [0.2.0] - 2026-12-21
 
 ### Added
 
@@ -19,9 +45,10 @@ All notable changes to `calverify` are listed here. Versions follow [Semantic Ve
 - A file that can't be read now fails the run instead of exiting `0`.
 - The Homebrew formula now installs the right binary on macOS and Linux.
 
-## [0.1.0]
+## [0.1.0] - 2026-04-11
 
 First public release.
 
+[0.3.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.3.0
 [0.2.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.2.0
 [0.1.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.1.0

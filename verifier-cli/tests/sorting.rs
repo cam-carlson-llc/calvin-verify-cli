@@ -2,6 +2,7 @@
 
 use assert_cmd::Command;
 use std::fs;
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
@@ -192,4 +193,27 @@ fn sort_to_creates_base_directory_when_missing()
 
     assert!(sort_dir.exists());
     assert_file_exists(&sort_dir.join("unsigned").join("unsigned.jpg"));
+}
+
+#[test]
+fn sort_to_inside_the_scanned_directory_does_not_scan_its_own_copies()
+{
+    let cwd = tempdir().expect("temp dir should be created");
+    let input_dir = cwd.path().join("input");
+
+    fs::create_dir_all(&input_dir).expect("input directory should be created");
+    copy_fixture("unsigned.jpg", &input_dir, "unsigned.jpg");
+
+    for _ in 0..2
+    {
+        let output = Command::cargo_bin("calverify")
+            .expect("binary 'calverify' should build")
+            .arg(&input_dir)
+            .args(["--recursive", "--format", "jsonl", "--sort-to"])
+            .arg(input_dir.join("sorted"))
+            .assert()
+            .success();
+
+        assert_eq!(output.get_output().stdout.lines().count(), 1);
+    }
 }

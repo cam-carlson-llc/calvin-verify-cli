@@ -55,7 +55,7 @@ fn verified_intact_fixture_matches_expected_status()
     let path = fixture_path("verified_intact.jpg");
     let record = single_record(&path, &[], 0);
 
-    assert_eq!(record["schema_version"], "1.1");
+    assert_eq!(record["schema_version"], "1.2");
     assert_eq!(record["status"], "VERIFIED_INTACT");
     assert!(record["reason"].is_null());
     assert_eq!(record["media_type"], "image/jpeg");
@@ -159,15 +159,58 @@ fn no_certificates_flag_strips_only_certificates()
     assert!(record["validation"].is_object());
 }
 
-#[test]
-fn non_image_file_is_filtered_out_and_triggers_no_match_error()
+/// `unsigned.jpg` with XMP metadata that points to a record stored online.
+fn file_with_linked_record(dir: &std::path::Path) -> PathBuf
 {
-    let tmp = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(tmp.path(), b"not an image").unwrap();
+    let xmp = concat!(
+        "http://ns.adobe.com/xap/1.0/\0",
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#,
+        r#"<rdf:Description rdf:about="" xmlns:dcterms="http://purl.org/dc/terms/" "#,
+        r#"dcterms:provenance="https://example.com/record.c2pa"/></rdf:RDF></x:xmpmeta>"#,
+    );
+    let segment_length = u16::try_from(xmp.len() + 2).unwrap().to_be_bytes();
+    let unsigned = std::fs::read(fixture_path("unsigned.jpg")).unwrap();
+    let (start_of_image, rest) = unsigned.split_at(2);
+
+    let path = dir.join("linked.jpg");
+    std::fs::write(&path, [start_of_image, &[0xFF, 0xE1], &segment_length, xmp.as_bytes(), rest].concat()).unwrap();
+    path
+}
+
+#[test]
+fn linked_record_is_reported_as_remote_not_unreadable()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let record = single_record(&file_with_linked_record(dir.path()), &[], 1);
+
+    assert_eq!(record["status"], "UNVERIFIABLE");
+    assert_eq!(record["reason"], "C2PA_REMOTE_MANIFEST");
+}
+
+#[test]
+fn repeated_runs_are_identical()
+{
+    let run = || Command::cargo_bin("calverify").unwrap().arg(fixture_path("verified_intact.jpg")).output().unwrap().stdout;
+    let first = run();
+
+    for _ in 0..5
+    {
+        assert_eq!(run(), first);
+    }
+}
+
+#[test]
+fn unsupported_file_is_reported_when_named_and_skipped_in_a_directory()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, b"not an image").unwrap();
+
+    assert_eq!(single_record(&notes, &[], 1)["status"], "UNSUPPORTED");
 
     Command::cargo_bin("calverify")
         .unwrap()
-        .arg(tmp.path())
+        .arg(dir.path())
         .assert()
         .code(66)
         .stderr(predicate::str::contains("No matching files found."));

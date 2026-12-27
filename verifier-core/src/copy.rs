@@ -50,6 +50,7 @@ pub struct ReasonCopy
 {
     pub unsupported_mime: String,
     pub c2pa_parse_error: String,
+    pub c2pa_remote_manifest: String,
     pub c2pa_no_manifest: String,
 }
 
@@ -173,6 +174,7 @@ impl Catalog
         {
             VerificationReason::UnsupportedMime => &self.reasons.unsupported_mime,
             VerificationReason::C2paParseError => &self.reasons.c2pa_parse_error,
+            VerificationReason::C2paRemoteManifest => &self.reasons.c2pa_remote_manifest,
             VerificationReason::C2paNoManifest => &self.reasons.c2pa_no_manifest,
         }
     }

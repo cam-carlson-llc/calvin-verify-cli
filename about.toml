@@ -1,0 +1,17 @@
+# Licenses accepted for libraries compiled into the calverify binary.
+# Used by `cargo about` to generate THIRD_PARTY_LICENSES.html for each release.
+accepted = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+]

@@ -15,7 +15,7 @@ pub use inspection::{
     HistoryRelationship, Inspection, PolicyOutcome, SignerInfo, Validation, ValidationEvidence,
 };
 
-pub const SCHEMA_VERSION: &str = "1.1";
+pub const SCHEMA_VERSION: &str = "1.2";
 // -----------------------------------------------------------------------------
 // VERIFICATION SEMANTICS (MVP)
 // -----------------------------------------------------------------------------
@@ -43,6 +43,9 @@ pub const SCHEMA_VERSION: &str = "1.1";
 // Schema 1.1 adds structured context read from the SDK's manifest report
 // (signer, assertions, identities, validation, history) and the signer's certificate chain.
 // These fields never alter status.
+//
+// Schema 1.2 adds the C2PA_REMOTE_MANIFEST reason. A certificate that has expired by
+// today's date never changes status on its own; it stays listed in validation evidence.
 // -----------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -72,6 +75,9 @@ pub enum VerificationReason
 
     #[serde(rename = "C2PA_PARSE_ERROR")]
     C2paParseError,
+
+    #[serde(rename = "C2PA_REMOTE_MANIFEST")]
+    C2paRemoteManifest,
 
     #[serde(rename = "C2PA_NO_MANIFEST")]
     C2paNoManifest,
@@ -162,11 +168,17 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
                     (status, reason, manifest_json, check_result, cert_chain)
                 }
 
-                Err(_e) =>
+                Err(failure) =>
                 {
+                    let reason = match failure
+                    {
+                        c2pa_adapter::C2paFailure::RemoteManifest => VerificationReason::C2paRemoteManifest,
+                        c2pa_adapter::C2paFailure::Unreadable => VerificationReason::C2paParseError,
+                    };
+
                     (
                         VerificationStatus::Unverifiable,
-                        Some(VerificationReason::C2paParseError),
+                        Some(reason),
                         None,
                         CheckResult::Warn,
                         None
@@ -328,10 +340,8 @@ mod tests
             .unwrap_or_else(|e| panic!("failed to read fixture '{}': {}", path.display(), e))
     }
 
-    fn stable_json(mut r: VerificationResult) -> String
+    fn stable_json(r: VerificationResult) -> String
     {
-        r.manifest_json = None;
-
         serde_json::to_string(&r)
             .expect("failed to serialize VerificationResult")
     }
@@ -359,6 +369,24 @@ mod tests
     {
         let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/tampered.jpg");
         assert_deterministic(&bytes, 50);
+    }
+
+    #[test]
+    fn deterministic_verified_with_manifest()
+    {
+        let bytes = read_fixture(".local/fixtures/c2pa/verification_states/verified_intact.jpg");
+        assert_deterministic(&bytes, 10);
+    }
+
+    #[test]
+    fn manifest_report_keys_are_sorted()
+    {
+        let bytes = read_fixture(".local/fixtures/c2pa/verification_states/verified_intact.jpg");
+        let manifest_json = verify_image_internal(&bytes).manifest_json.unwrap();
+
+        let mut sorted: serde_json::Value = serde_json::from_str(&manifest_json).unwrap();
+        sorted.sort_all_objects();
+        assert_eq!(manifest_json, serde_json::to_string_pretty(&sorted).unwrap());
     }
 
     #[test]

@@ -1,72 +1,73 @@
 // verifier-cli/src/output.rs
 
-use std::io::Write;
+use std::io::{self, Write};
+
 use serde::Serialize;
 
 use crate::cli::OutputFormat;
+use crate::human::{self, Detail};
 use verifier_core::VerificationResult;
 
 #[derive(Serialize)]
-pub struct FileRecord
+struct FileRecord
 {
-    pub path: String,
+    path: String,
 
     #[serde(flatten)]
-    pub result: VerificationResult,
+    result: VerificationResult,
 }
 
-pub fn build_record(path: String, result: VerificationResult) -> FileRecord
+/// Writes results in the chosen format. JSON arrays are written once, by `finish`.
+pub struct Report
 {
-    FileRecord
-    {
-        path,
-        result,
-    }
-}
-
-pub fn write_jsonl_record(
-    writer: &mut dyn Write,
-    record: &FileRecord,
-    source_path: &str,
-) -> Result<(), String>
-{
-    let line = serde_json::to_string(record)
-        .map_err(|e| format!("{}: failed to serialize JSONL row: {}", source_path, e))?;
-
-    writeln!(writer, "{}", line)
-        .map_err(|e| format!("{}: failed to write output: {}", source_path, e))?;
-
-    Ok(())
-}
-
-pub fn write_json_array(
-    writer: &mut dyn Write,
-    records: &[FileRecord],
+    writer: Box<dyn Write>,
     format: OutputFormat,
-) -> Result<(), String>
+    detail: Detail,
+    records: Vec<FileRecord>,
+}
+
+impl Report
 {
-    let out = match format
+    pub fn new(writer: Box<dyn Write>, format: OutputFormat, detail: Detail) -> Self
     {
-        OutputFormat::JsonPretty =>
+        Report { writer, format, detail, records: Vec::new() }
+    }
+
+    pub fn add(&mut self, path: String, result: VerificationResult) -> io::Result<()>
+    {
+        match self.format
         {
-            serde_json::to_string_pretty(records)
-                .map_err(|e| format!("failed to serialize output: {}", e))?
+            OutputFormat::JsonPretty | OutputFormat::Json =>
+            {
+                self.records.push(FileRecord { path, result });
+                return Ok(());
+            }
+
+            OutputFormat::Jsonl =>
+            {
+                serde_json::to_writer(&mut self.writer, &FileRecord { path, result })?;
+                writeln!(self.writer)?;
+            }
+
+            OutputFormat::Human => human::write_result(&mut self.writer, &path, &result, self.detail)?,
         }
 
-        OutputFormat::Json =>
+        // Each result is visible as soon as it is ready.
+        self.writer.flush()
+    }
+
+    /// `summary` is only part of human output, so JSON stays parseable.
+    pub fn finish(mut self, summary: Option<&str>) -> io::Result<()>
+    {
+        match (self.format, summary)
         {
-            serde_json::to_string(records)
-                .map_err(|e| format!("failed to serialize output: {}", e))?
+            (OutputFormat::JsonPretty, _) => serde_json::to_writer_pretty(&mut self.writer, &self.records)?,
+            (OutputFormat::Json, _) => serde_json::to_writer(&mut self.writer, &self.records)?,
+            (OutputFormat::Human, Some(summary)) => write!(self.writer, "\n{}", summary)?,
+            _ => return self.writer.flush(),
         }
 
-        OutputFormat::Jsonl | OutputFormat::Human =>
-        {
-            return Err("write_json_array called with non-array format".to_string());
-        }
-    };
-
-    writeln!(writer, "{}", out)
-        .map_err(|e| format!("failed to write output: {}", e))?;
-
-    Ok(())
+        writeln!(self.writer)?;
+        self.writer.flush()
+    }
 }

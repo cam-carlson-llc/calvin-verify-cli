@@ -1,8 +1,7 @@
-# Verification Core Output Contract (v1.1)
-## Content Assurance Layer — Read-only, Client-side
+# Output Contract (v1.2)
 
-**Status:** Binding contract (v1.1; additive over v1.0)  
-**Applies to:** Verification output returned by the Rust → WASM verifier core and emitted by the CLI.  
+**Status:** Binding contract (v1.2; additive over v1.1 and v1.0)  
+**Applies to:** Every verification record `calverify` emits as JSON, and the same records produced by the web verifier at calverify.com.  
 **Non-goal:** This contract does not define UI wording, CLI flags, formatting styles, or storage/export behavior.
 
 This verifier surfaces **cryptographic integrity facts only**.  
@@ -10,7 +9,7 @@ It does **not** judge truth, authenticity, intent, reputation, or trustworthines
 
 ---
 
-## 1) Output Record Shape (v1.1)
+## 1) Output Record Shape (v1.2)
 
 The verifier produces **one JSON object per verified file**.
 
@@ -20,12 +19,12 @@ When emitted as JSONL, the CLI MUST print **exactly one record per line**.
 
 ```json
 {
-  "schema_version": "1.1",
-  "path": "binary_diff_but_signed.jpg",
+  "schema_version": "1.2",
+  "path": "damaged.jpg",
   "media_type": "image/jpeg",
-  "byte_length": 20107,
+  "byte_length": 2010,
   "status": "UNVERIFIABLE",
-  "reason": "WASM_INIT_FAILED",
+  "reason": "C2PA_PARSE_ERROR",
   "manifest_json": null,
   "checks": [
     {
@@ -43,7 +42,9 @@ When emitted as JSONL, the CLI MUST print **exactly one record per line**.
 }
 ```
 
-No additional top-level fields are allowed in v1.1.
+No additional top-level fields are allowed in v1.2.
+
+v1.2 is additive: it adds the `C2PA_REMOTE_MANIFEST` reason. Every v1.1 field keeps its meaning.
 
 v1.1 is additive: every v1.0 field keeps its meaning and status semantics.
 It populates `signer`, `certificates`, and `assertions`, and adds `identities`,
@@ -58,7 +59,7 @@ they never change `status`, `reason`, or `checks`.
 
 ### `schema_version` (required)
 - Type: string
-- MUST be `"1.1"` for this contract.
+- MUST be `"1.2"` for this contract.
 - Emitted by the verifier core.
 
 ### `path` (required)
@@ -98,23 +99,24 @@ they never change `status`, `reason`, or `checks`.
 - Allowed values:
   - `C2PA_NO_MANIFEST`
   - `C2PA_PARSE_ERROR`
+  - `C2PA_REMOTE_MANIFEST`: the file only links to a record stored online, which was not fetched
   - `UNSUPPORTED_MIME`
   - `WASM_INIT_FAILED` (UI/CLI only)
 - MUST be `null` when no reason applies.
 
 ### `manifest_json` (required, nullable)
 - Type: string or null
-- Serialized C2PA manifest JSON.
+- Serialized C2PA manifest JSON, with object keys sorted.
 - MUST be `null` when `--no-manifest` is used or when no manifest exists.
 
 ### `checks` (required)
 - Type: array of objects
 - MUST always be present.
-- v1.1 MUST emit **exactly one** check.
+- v1.2 MUST emit **exactly one** check.
 
 Each check object contains:
 - `type` (string): Identifier of the verification check.
-  - v1.1 value: `"c2pa_integrity"`
+  - v1.2 value: `"c2pa_integrity"`
 - `result` (enum string):
   - `pass`
   - `fail`
@@ -125,7 +127,7 @@ Checks are **independent, explicit, and deterministic**.
 ### `warnings` (required)
 - Type: array
 - MUST always be present.
-- v1.1 emits an empty array.
+- v1.2 emits an empty array.
 - Warnings are informational only and do not override status.
 
 ### `signer` (required, nullable)
@@ -220,7 +222,7 @@ No C2PA manifest exists.
 
 ### UNVERIFIABLE
 Verification could not complete due to parse or validation error.
-- `reason` MUST be `C2PA_PARSE_ERROR`
+- `reason` MUST be `C2PA_PARSE_ERROR` or `C2PA_REMOTE_MANIFEST`
 - `checks[0].result` MUST be `warn`
 
 ### UNSUPPORTED
@@ -233,6 +235,11 @@ The input format is not supported by the verifier.
 ## 4) Determinism
 
 For identical input bytes, the verifier MUST emit identical output for all fields except `path`.
+
+One exception: when a record has no verified timestamp, the SDK compares its signing
+certificate's validity dates to the current date. A certificate outside those dates adds
+`signingCredential.expired` to `validation.evidence` and `manifest_json`. This finding
+MUST NOT change `status` or `checks` on its own.
 
 ---
 

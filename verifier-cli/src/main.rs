@@ -1,20 +1,29 @@
 // verifier-cli/src/main.rs
 
-mod io;
 mod cli;
-mod input;
 mod exit_codes;
-mod verify;
 mod human;
+mod input;
+mod io;
 mod output;
 mod runner;
+mod sorting;
+mod summary;
+mod verify;
 
-use clap::Parser;
-use std::io::Write;
+use std::io::{ErrorKind, IsTerminal, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
-use crate::cli::Cli;
+use clap::{CommandFactory, Parser};
+
+use crate::cli::{Cli, OutputFormat};
 use crate::exit_codes::{Exit, ExitTally};
+use crate::human::Detail;
+use crate::input::{InputOptions, Inputs};
+use crate::io::Output;
+use crate::output::Report;
+use crate::summary::Summary;
 
 fn main() -> ExitCode
 {
@@ -30,71 +39,151 @@ fn main() -> ExitCode
         }
     };
 
-    let out_path = match &cli.out
+    if cli.completions.is_some() || cli.man
     {
-        None => None,
-        Some(None) => Some(std::path::Path::new(".")),
-        Some(Some(p)) => Some(p.as_path()),
-    };
-
-    let matcher = match crate::input::build_glob_matcher(cli.glob.as_deref())
-    {
-        Ok(m) => m,
-        Err(e) =>
-        {
-            eprintln!("Error: invalid --glob value: {}", e);
-            return Exit::Usage.into();
-        }
-    };
-
-    let inputs = match crate::input::collect_inputs(&cli.input, cli.recursive, matcher.as_ref())
-    {
-        Ok(v) => v,
-        Err(e) =>
-        {
-            eprintln!("Error: {}", e);
-            return Exit::NoInput.into();
-        }
-    };
-
-    if inputs.is_empty()
-    {
-        eprintln!("No matching files found.");
-        return Exit::NoInput.into();
+        return print_shell_support(&cli).into();
     }
 
-    let mut writer: Box<dyn Write> = match crate::io::open_writer(out_path, cli.format)
+    verify(&cli).unwrap_or_else(|(exit, message)|
     {
-        Ok(w) => w,
-        Err(e) =>
-        {
-            eprintln!("Error: {}", e);
-            return Exit::CantCreate.into();
-        }
-    };
+        eprintln!("Error: {}", message);
+        exit
+    }).into()
+}
 
-    if let Some(base_dir) = &cli.sort_to
+fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
+{
+    if cli.reads_stdin() && cli.sort_to.is_some()
     {
-        if let Err(e) = crate::runner::ensure_sort_base_dir(base_dir)
-        {
-            eprintln!("Error: {}", e);
-            return Exit::CantCreate.into();
-        }
+        return Err((Exit::Usage, "--sort-to can't be used when reading from standard input".to_string()));
     }
 
     let mut tally = ExitTally::default();
+    let inputs = find_inputs(cli)?;
 
-    if let Err(e) = crate::runner::run(&cli, writer.as_mut(), inputs, &mut tally)
+    for error in &inputs.errors
     {
-        eprintln!("Error: {}", e);
-        return Exit::IoError.into();
+        eprintln!("Error: {}", error);
+        tally.observe_input_error();
     }
 
-    if let Err(e) = writer.flush()
+    if inputs.files.is_empty()
     {
-        eprintln!("Error: failed to flush output: {}", e);
-        return Exit::IoError.into();
+        if inputs.errors.is_empty()
+        {
+            eprintln!("{}", no_files_message(cli));
+        }
+        return Ok(Exit::NoInput);
     }
 
-    tally.exit().into()
+    let format = cli.output_format(std::io::stdout().is_terminal());
+    let output = io::open_output(cli, format).map_err(|e| (Exit::CantCreate, e))?;
+
+    if let Some(base_dir) = &cli.sort_to
+    {
+        sorting::ensure_sort_base_dir(base_dir).map_err(|e| (Exit::CantCreate, e))?;
+    }
+
+    match write_report(cli, format, inputs, output, &mut tally)
+    {
+        Ok(()) => Ok(tally.exit()),
+
+        // The reader closed the pipe, as `| head` does. There is no one left to tell.
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(Exit::IoError),
+        Err(e) => Err((Exit::IoError, format!("failed to write output: {}", e))),
+    }
+}
+
+fn find_inputs(cli: &Cli) -> Result<Inputs, (Exit, String)>
+{
+    let matcher = input::build_glob_matcher(cli.glob.as_deref())
+        .map_err(|e| (Exit::Usage, format!("invalid --glob value: {}", e)))?;
+    let skipped_dirs = cli.sort_to.as_deref().map(sorting::existing_status_dirs).unwrap_or_default();
+
+    Ok(input::collect_inputs(&cli.inputs, &InputOptions
+    {
+        recursive: cli.recursive,
+        matcher: matcher.as_ref(),
+        skipped_dirs: &skipped_dirs,
+    }))
+}
+
+fn write_report(
+    cli: &Cli,
+    format: OutputFormat,
+    inputs: Inputs,
+    output: Output,
+    tally: &mut ExitTally,
+) -> std::io::Result<()>
+{
+    let is_batch = inputs.files.len() > 1;
+    let detail = match (cli.verbose, is_batch)
+    {
+        (true, _) => Detail::Full,
+        (false, true) => Detail::Brief,
+        (false, false) => Detail::Explained,
+    };
+
+    let mut report = Report::new(output.writer, format, detail);
+    let mut summary = Summary::default();
+
+    runner::run(cli, inputs.files, &mut report, &mut summary, tally)?;
+
+    let summary = is_batch.then(|| summary.to_string());
+    report.finish(summary.as_deref())?;
+
+    // People watching a terminal also see how a run that printed JSON or saved a file went.
+    let already_shown = format == OutputFormat::Human && output.path.is_none();
+    if !cli.quiet && !already_shown && std::io::stderr().is_terminal()
+    {
+        print_run_notes(summary.as_deref(), output.path.as_deref());
+    }
+
+    Ok(())
+}
+
+fn print_run_notes(summary: Option<&str>, report_path: Option<&Path>)
+{
+    if let Some(summary) = summary
+    {
+        eprintln!("{}", summary);
+    }
+
+    if let Some(path) = report_path
+    {
+        eprintln!("Report saved to {}", path.display());
+    }
+}
+
+fn no_files_message(cli: &Cli) -> &'static str
+{
+    if !cli.recursive && cli.inputs.iter().any(|input| input.is_dir())
+    {
+        return "No matching files found. Add --recursive to include subdirectories.";
+    }
+
+    "No matching files found."
+}
+
+/// Completion scripts and the manual page, for packages such as Homebrew to install.
+fn print_shell_support(cli: &Cli) -> Exit
+{
+    let mut command = Cli::command();
+    let mut text = Vec::new();
+
+    let rendered = match cli.completions
+    {
+        Some(shell) =>
+        {
+            clap_complete::generate(shell, &mut command, "calverify", &mut text);
+            Ok(())
+        }
+        None => clap_mangen::Man::new(command).render(&mut text),
+    };
+
+    match rendered.and_then(|_| std::io::stdout().write_all(&text))
+    {
+        Ok(()) => Exit::Clean,
+        Err(_) => Exit::IoError,
+    }
 }

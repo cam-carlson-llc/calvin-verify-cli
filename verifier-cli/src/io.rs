@@ -1,21 +1,47 @@
 // verifier-cli/src/io.rs
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::cli::OutputFormat;
+use anstream::AutoStream;
 
-pub fn open_writer(
-    out: Option<&Path>,
-    format: OutputFormat,
-) -> Result<Box<dyn Write>, String>
+use crate::cli::{Cli, OutputFormat};
+
+/// Where results go, and the file's path when that is a file.
+pub struct Output
 {
-    let Some(path) = out else
+    pub writer: Box<dyn Write>,
+    pub path: Option<PathBuf>,
+}
+
+pub fn open_output(cli: &Cli, format: OutputFormat) -> Result<Output, String>
+{
+    let Some(out) = &cli.out else
     {
-        return Ok(Box::new(io::BufWriter::new(io::stdout())));
+        let writer: Box<dyn Write> = match format
+        {
+            _ if cli.quiet => Box::new(io::sink()),
+
+            // Colors are dropped when stdout is not a terminal or NO_COLOR is set.
+            OutputFormat::Human => Box::new(io::BufWriter::new(AutoStream::auto(io::stdout()))),
+            _ => Box::new(io::BufWriter::new(io::stdout())),
+        };
+        return Ok(Output { writer, path: None });
     };
 
+    let (file, path) = create_report(out.as_deref().unwrap_or(Path::new(".")), format)?;
+    let writer: Box<dyn Write> = match format
+    {
+        OutputFormat::Human => Box::new(io::BufWriter::new(AutoStream::never(file))),
+        _ => Box::new(io::BufWriter::new(file)),
+    };
+
+    Ok(Output { writer, path: Some(path) })
+}
+
+fn create_report(path: &Path, format: OutputFormat) -> Result<(File, PathBuf), String>
+{
     let (resolved, auto_generated) = resolve_output_path(path, format)?;
 
     if let Some(parent) = resolved.parent()
@@ -51,7 +77,7 @@ pub fn open_writer(
             )
         })?;
 
-    Ok(Box::new(io::BufWriter::new(file)))
+    Ok((file, resolved))
 }
 
 fn resolve_output_path(path: &Path, format: OutputFormat) -> Result<(PathBuf, bool), String>

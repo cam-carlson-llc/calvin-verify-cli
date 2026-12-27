@@ -1,6 +1,6 @@
 [package]
 name = "verifier-cli"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -10,7 +10,11 @@ description = "Command-line tool that verifies C2PA Content Credentials in media
 
 [dependencies]
 verifier-core = { path = "../verifier-core" }
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", features = ["derive", "wrap_help"] }
+clap_complete = "4.5"
+clap_mangen = "0.2"
+anstream = "0.6"
+anstyle = "1"
 walkdir = "2.5"
 globset = "0.4"
 serde = { version = "1", features = ["derive"] }
