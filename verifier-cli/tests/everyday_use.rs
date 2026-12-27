@@ -135,3 +135,65 @@ fn completions_and_manual_print_without_an_input()
 
     calverify(&[]).arg("--man").assert().success().stdout(predicate::str::contains(".TH calverify"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_blocked_folder_is_named_and_the_empty_result_is_explained()
+{
+    use std::os::unix::fs::PermissionsExt;
+
+    let cwd = tempdir().unwrap();
+    let locked = cwd.path().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    // Root ignores directory permissions, so there is nothing to observe there.
+    if fs::read_dir(&locked).is_ok()
+    {
+        eprintln!("skipping: running with permission to read a mode 000 directory");
+        return;
+    }
+
+    calverify(&[]).arg(cwd.path()).arg("--recursive")
+        .assert()
+        .code(66)
+        .stderr(predicate::str::contains(format!("skipped {}", locked.display())))
+        .stderr(predicate::str::contains("No matching files found."));
+}
+
+#[test]
+fn heic_and_video_files_are_found_in_a_directory()
+{
+    let media = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../verifier-core/tests/media");
+    let mut command = calverify(&[]);
+
+    let names = reported_names(command.arg(media));
+
+    assert_eq!(names, ["signed-fragmented.mp4", "signed.avif", "signed.heic", "signed.m4a", "signed.mov", "signed.mp4"]);
+    command.assert().code(0);
+}
+
+#[test]
+fn exclude_skips_matching_files_and_whole_directories()
+{
+    let cwd = tempdir().unwrap();
+    let place = |folder: &str, name: &str|
+    {
+        fs::create_dir_all(cwd.path().join(folder)).unwrap();
+        fs::copy(fixture_path("unsigned.jpg"), cwd.path().join(folder).join(name)).unwrap();
+    };
+    place("Editor.app/icons", "icon.jpg");
+    place("photos", "keep.jpg");
+    place("photos", "draft-1.jpg");
+
+    let names = |patterns: &str|
+    {
+        let mut command = calverify(&[]);
+        command.arg(cwd.path()).args(["--recursive", "--exclude", patterns]);
+        reported_names(&mut command)
+    };
+
+    assert_eq!(names("*.app"), ["draft-1.jpg", "keep.jpg"]);
+    assert_eq!(names("*.app,draft-*"), ["keep.jpg"]);
+    assert_eq!(names("photos/keep.jpg,Editor.app/icons"), ["draft-1.jpg"]);
+}

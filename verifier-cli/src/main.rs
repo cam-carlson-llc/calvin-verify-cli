@@ -69,7 +69,8 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
 
     if inputs.files.is_empty()
     {
-        if inputs.errors.is_empty()
+        // A missing file already has its own error; a scanned directory still needs a result.
+        if inputs.errors.is_empty() || scans_directory(cli)
         {
             eprintln!("{}", no_files_message(cli));
         }
@@ -96,14 +97,17 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
 
 fn find_inputs(cli: &Cli) -> Result<Inputs, (Exit, String)>
 {
-    let matcher = input::build_glob_matcher(cli.glob.as_deref())
+    let matcher = input::build_matcher(cli.glob.as_deref())
         .map_err(|e| (Exit::Usage, format!("invalid --glob value: {}", e)))?;
+    let excluded = input::build_matcher(cli.exclude.as_deref())
+        .map_err(|e| (Exit::Usage, format!("invalid --exclude value: {}", e)))?;
     let skipped_dirs = cli.sort_to.as_deref().map(sorting::existing_status_dirs).unwrap_or_default();
 
     Ok(input::collect_inputs(&cli.inputs, &InputOptions
     {
         recursive: cli.recursive,
         matcher: matcher.as_ref(),
+        excluded: excluded.as_ref(),
         skipped_dirs: &skipped_dirs,
     }))
 }
@@ -155,9 +159,14 @@ fn print_run_notes(summary: Option<&str>, report_path: Option<&Path>)
     }
 }
 
+fn scans_directory(cli: &Cli) -> bool
+{
+    cli.inputs.iter().any(|input| input.is_dir())
+}
+
 fn no_files_message(cli: &Cli) -> &'static str
 {
-    if !cli.recursive && cli.inputs.iter().any(|input| input.is_dir())
+    if !cli.recursive && scans_directory(cli)
     {
         return "No matching files found. Add --recursive to include subdirectories.";
     }

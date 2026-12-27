@@ -100,6 +100,9 @@ calverify photo.jpg --verbose
 # List only the files that failed
 calverify ./media --recursive --only tampered
 
+# Leave some folders out
+calverify ~/Downloads --recursive --exclude '*.app'
+
 # Use the exit code alone in a script
 calverify ./media --recursive --quiet
 
@@ -122,6 +125,7 @@ calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 | --- | --- |
 | `-R`, `--recursive` | Recurse into subdirectories. |
 | `--glob <PATTERNS>` | Comma-separated glob patterns, for example `'*.jpg,press/*.{png,webp}'`. A pattern can match a file name or its path inside the directory. |
+| `--exclude <PATTERNS>` | Skip files and directories matching these comma-separated patterns, for example `'*.app,drafts'`. |
 | `--format <FORMAT>` | `human`, `json-pretty`, `json` or `jsonl`. The default is `human` in a terminal and `json-pretty` otherwise. `human` is for reading, not parsing. |
 | `-v`, `--verbose` | Show every detail in `human` output: checks, certificates, identities and history. |
 | `-q`, `--quiet` | Print only errors. The exit code gives the outcome, and `--out` still writes its report. |
@@ -137,7 +141,14 @@ calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 
 ### Supported files
 
-JPEG, PNG, WebP, GIF, TIFF, WAV and PDF. Other files in a directory are skipped. A file you name directly is always checked, and reported as `UNSUPPORTED` if its format is not one of these.
+| Kind | Formats |
+| --- | --- |
+| Images | JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF |
+| Video | MP4, M4V, MOV |
+| Audio | WAV, M4A |
+| Documents | PDF |
+
+Other files in a directory are skipped. A file you name directly is always checked, and reported as `UNSUPPORTED` if its format is not one of these.
 
 Colors are turned off when output is not a terminal or when `NO_COLOR` is set.
 
@@ -188,7 +199,7 @@ Each code means the same thing for one file or a whole directory. A batch exits 
 | `0` | Only `VERIFIED_INTACT` or `UNSIGNED` |
 | `1` | At least one `UNVERIFIABLE` or `UNSUPPORTED`, none `TAMPERED` |
 | `2` | At least one `TAMPERED` |
-| `64` | Invalid arguments (unknown option, missing input, invalid `--glob`) |
+| `64` | Invalid arguments (unknown option, missing input, invalid pattern) |
 | `66` | Input doesn't exist, a file couldn't be read, or no files matched |
 | `73` | The report or `--sort-to` directory couldn't be created, or `--out` names an existing file |
 | `74` | Writing the report or copying a file failed partway through |

@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{Read, Seek};
 
 use c2pa::{Error, Reader, ValidationState};
 use serde_json::Value;
@@ -40,10 +40,8 @@ impl C2paReport
     }
 }
 
-pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, C2paFailure>
+pub fn verify_c2pa(mime: &str, stream: impl Read + Seek + Send) -> Result<C2paReport, C2paFailure>
 {
-    let stream = Cursor::new(bytes);
-
     let reader = match Reader::from_stream(mime, stream)
     {
         Ok(reader) => reader,

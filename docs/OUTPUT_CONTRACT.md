@@ -77,6 +77,12 @@ they never change `status`, `reason`, or `checks`.
   - `"image/webp"`
   - `"image/gif"`
   - `"image/tiff"`
+  - `"image/heic"`
+  - `"image/heif"`
+  - `"image/avif"`
+  - `"video/mp4"`
+  - `"video/quicktime"`
+  - `"audio/mp4"`
   - `"audio/wav"`
   - `"application/pdf"`
 - MUST be `null` if MIME cannot be detected.

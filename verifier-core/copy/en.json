@@ -22,7 +22,7 @@
         },
         "UNSUPPORTED": {
             "badge": "Unsupported",
-            "line": "This file type isn't supported. JPEG, PNG, WebP, GIF, TIFF, WAV, and PDF files can be checked.",
+            "line": "This file's format isn't supported, so it couldn't be checked.",
             "summary": "This file type cannot be checked here."
         }
     },
@@ -49,7 +49,7 @@
         "location": "Part of the record:",
         "noFindings": "The check didn't say which part failed. The raw report has the full details.",
         "trustNote": "Signer recognition not established",
-        "trustExplanation": "This result comes from the verification library. This beta does not load a separate signer trust list or add custom trusted certificates. An unrecognized credential is not evidence that the signer is dishonest, and recognition is separate from cryptographic integrity.",
+        "trustExplanation": "This result comes from the verification library. This version does not load a separate signer trust list or add custom trusted certificates. An unrecognized credential is not evidence that the signer is dishonest, and recognition is separate from cryptographic integrity.",
         "details": "Validation details",
         "binding": "File binding",
         "signature": "Signature check",

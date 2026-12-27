@@ -20,14 +20,28 @@ pub struct InputOptions<'a>
 {
     pub recursive: bool,
     pub matcher: Option<&'a GlobSet>,
+    pub excluded: Option<&'a GlobSet>,
 
     /// Folders holding copies from an earlier --sort-to run, which are not scanned again.
     pub skipped_dirs: &'a [PathBuf],
 }
 
-pub fn build_glob_matcher(glob: Option<&str>) -> Result<Option<GlobSet>, String>
+impl InputOptions<'_>
 {
-    let Some(patterns) = glob else
+    fn includes(&self, path: &Path, base: &Path) -> bool
+    {
+        self.matcher.is_none_or(|matcher| matches_glob(path, base, matcher))
+    }
+
+    fn excludes(&self, path: &Path, base: &Path) -> bool
+    {
+        self.excluded.is_some_and(|matcher| matches_glob(path, base, matcher))
+    }
+}
+
+pub fn build_matcher(patterns: Option<&str>) -> Result<Option<GlobSet>, String>
+{
+    let Some(patterns) = patterns else
     {
         return Ok(None);
     };
@@ -86,13 +100,18 @@ fn collect_input(input: &Path, options: &InputOptions, collected: &mut Inputs)
         return;
     }
 
+    if options.excludes(input, input)
+    {
+        return;
+    }
+
     match fs::metadata(input)
     {
         Err(e) => collected.errors.push(format!("{}: {}", input.display(), e)),
         Ok(meta) if meta.is_dir() => collect_directory(input, options, collected),
 
         // A file named directly is always checked, whatever its extension.
-        Ok(_) if matches_glob(input, input, options.matcher) => collected.files.push(input.to_path_buf()),
+        Ok(_) if options.includes(input, input) => collected.files.push(input.to_path_buf()),
         Ok(_) => {}
     }
 }
@@ -104,7 +123,11 @@ fn collect_directory(dir: &Path, options: &InputOptions, collected: &mut Inputs)
         .max_depth(max_depth)
         .sort_by_file_name()
         .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || !is_skipped(entry, options.skipped_dirs));
+        .filter_entry(|entry|
+        {
+            entry.depth() == 0
+                || !(options.excludes(entry.path(), dir) || is_skipped(entry, options.skipped_dirs))
+        });
 
     let mut files = Vec::new();
 
@@ -112,12 +135,12 @@ fn collect_directory(dir: &Path, options: &InputOptions, collected: &mut Inputs)
     {
         match entry
         {
-            Err(e) => collected.errors.push(e.to_string()),
+            Err(e) => collected.errors.push(describe_walk_error(&e)),
             Ok(entry) =>
             {
                 let path = entry.path();
 
-                if entry.file_type().is_file() && has_supported_extension(path) && matches_glob(path, dir, options.matcher)
+                if entry.file_type().is_file() && has_supported_extension(path) && options.includes(path, dir)
                 {
                     files.push(path.to_path_buf());
                 }
@@ -129,6 +152,15 @@ fn collect_directory(dir: &Path, options: &InputOptions, collected: &mut Inputs)
     collected.files.append(&mut files);
 }
 
+fn describe_walk_error(error: &walkdir::Error) -> String
+{
+    match (error.path(), error.io_error())
+    {
+        (Some(path), Some(cause)) => format!("skipped {}: {}", path.display(), cause),
+        _ => error.to_string(),
+    }
+}
+
 fn is_skipped(entry: &DirEntry, skipped_dirs: &[PathBuf]) -> bool
 {
     !skipped_dirs.is_empty()
@@ -137,13 +169,8 @@ fn is_skipped(entry: &DirEntry, skipped_dirs: &[PathBuf]) -> bool
 }
 
 /// Matches the file name, the path inside the scanned directory, or the path as given.
-fn matches_glob(path: &Path, base: &Path, matcher: Option<&GlobSet>) -> bool
+fn matches_glob(path: &Path, base: &Path, matcher: &GlobSet) -> bool
 {
-    let Some(matcher) = matcher else
-    {
-        return true;
-    };
-
     path.file_name().is_some_and(|name| matcher.is_match(name))
         || path.strip_prefix(base).is_ok_and(|relative| matcher.is_match(relative))
         || matcher.is_match(path)
@@ -158,7 +185,8 @@ fn has_supported_extension(path: &Path) -> bool
 
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "jpg" | "jpeg" | "png" | "webp" | "gif" | "tif" | "tiff" | "wav" | "pdf"
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "tif" | "tiff" | "heic" | "heif" | "avif"
+            | "mp4" | "m4v" | "mov" | "m4a" | "wav" | "pdf"
     )
 }
 
@@ -180,7 +208,7 @@ mod tests
         let matches = |glob: &str| matches_glob(
             Path::new("/media/press/cat-1.jpg"),
             Path::new("/media"),
-            build_glob_matcher(Some(glob)).unwrap().as_ref(),
+            &build_matcher(Some(glob)).unwrap().unwrap(),
         );
 
         assert!(matches("cat*.jpg"));
