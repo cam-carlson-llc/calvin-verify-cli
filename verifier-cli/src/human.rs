@@ -138,10 +138,8 @@ fn write_details<W: Write>(
 ) -> io::Result<()>
 {
     let copy = copy::en();
-    let status = copy.status.get(&result.status);
 
-    writeln!(writer, "  Info:    {}", status.line)?;
-    writeln!(writer, "  Context: {}", copy.result_context.get(&result.status))?;
+    writeln!(writer, "  Info:    {}", copy.result_context.get(&result.status))?;
 
     if let Some(reason) = &result.reason
     {

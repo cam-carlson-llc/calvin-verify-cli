@@ -1,7 +1,7 @@
 // verifier-cli/src/verify.rs
 
-use std::fs;
-use std::io::{self, Read};
+use std::fs::File;
+use std::io::{self, BufReader, Cursor, Read};
 use std::path::Path;
 
 use verifier_core::VerificationResult;
@@ -12,9 +12,7 @@ use crate::cli::{Cli, STDIN};
 /// Derived context is computed before anything is dropped.
 pub fn verify_one(path: &Path, cli: &Cli) -> Result<VerificationResult, String>
 {
-    let bytes = read_input(path).map_err(|e| format!("{}: {}", path.display(), e))?;
-
-    let mut result = verifier_core::verify_image_result(&bytes);
+    let mut result = verify_input(path).map_err(|e| format!("{}: {}", path.display(), e))?;
 
     if cli.no_manifest
     {
@@ -34,14 +32,15 @@ pub fn verify_one(path: &Path, cli: &Cli) -> Result<VerificationResult, String>
     Ok(result)
 }
 
-fn read_input(path: &Path) -> io::Result<Vec<u8>>
+fn verify_input(path: &Path) -> io::Result<VerificationResult>
 {
     if path != Path::new(STDIN)
     {
-        return fs::read(path);
+        return verifier_core::verify_media(BufReader::new(File::open(path)?));
     }
 
+    // The verifier moves back and forth in a file, which a pipe can't do.
     let mut bytes = Vec::new();
     io::stdin().read_to_end(&mut bytes)?;
-    Ok(bytes)
+    verifier_core::verify_media(Cursor::new(bytes))
 }

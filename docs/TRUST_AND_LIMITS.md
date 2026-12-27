@@ -74,8 +74,9 @@ They never call content “authentic”, “true”, “real”, “fake” or �
 ## 6. Privacy
 
 - Files are read locally and never uploaded.
-- Verification makes no network requests.
-- No telemetry or usage data is collected.
+- Checking a file makes no network requests, in the browser or the CLI.
+- The website counts visits and finished runs, never file names, contents or results. See the [privacy policy](https://calverify.com/privacy.html).
+- The CLI collects and sends no usage data.
 
 ---
 

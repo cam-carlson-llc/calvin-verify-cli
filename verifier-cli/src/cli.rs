@@ -43,6 +43,13 @@ pub struct Cli
     #[arg(long, value_name = "PATTERNS")]
     pub glob: Option<String>,
 
+    /// Skip files and directories matching these comma-separated patterns, e.g. '*.app,drafts'
+    ///
+    /// A pattern can match a name or a path inside the scanned directory. Nothing inside a
+    /// skipped directory is checked.
+    #[arg(long, value_name = "PATTERNS")]
+    pub exclude: Option<String>,
+
     /// Output format [default: human in a terminal, json-pretty otherwise]
     #[arg(long, value_enum)]
     pub format: Option<OutputFormat>,

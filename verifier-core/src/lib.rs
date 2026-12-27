@@ -1,5 +1,6 @@
 // verifier-core/src/lib.rs
 use serde::{Deserialize, Serialize};
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use wasm_bindgen::prelude::*;
 
 mod c2pa_adapter;
@@ -7,6 +8,10 @@ pub mod certificates;
 pub mod copy;
 pub mod identity;
 pub mod inspection;
+mod media;
+mod source;
+
+use source::Source;
 
 pub use certificates::{CertificateInfo, Certificates};
 pub use identity::{IdentityClaim, ReportedIdentity};
@@ -114,15 +119,39 @@ pub struct VerificationWarning
     pub message: String,
 }
 
-fn verify_image_internal(bytes: &[u8]) -> VerificationResult
+/// Verifies a file without loading it into memory, so large videos are fine.
+/// An error means the file couldn't be read, so there is no result to report.
+pub fn verify_media(stream: impl Read + Seek + Send) -> io::Result<VerificationResult>
 {
-    let detected = detect_mime(bytes).map(|s| s.to_string());
+    let mut source = Source::new(stream);
 
-    let (status, reason, manifest_json, check_result, cert_chain) = match detected.as_deref()
+    let byte_length = source.seek(SeekFrom::End(0))?;
+    source.rewind()?;
+    let mut start = Vec::new();
+    source.by_ref().take(media::DETECTION_BYTES).read_to_end(&mut start)?;
+    source.rewind()?;
+
+    let result = verify_source(media::detect_mime(&start), byte_length, &mut source);
+
+    match source.into_error()
+    {
+        Some(error) => Err(error),
+        None => Ok(result),
+    }
+}
+
+fn verify_source(
+    media_type: Option<&'static str>,
+    byte_length: u64,
+    source: &mut (impl Read + Seek + Send),
+) -> VerificationResult
+{
+
+    let (status, reason, manifest_json, check_result, cert_chain) = match media_type
     {
         Some(mime) =>
         {
-            match c2pa_adapter::verify_c2pa_bytes(mime, bytes)
+            match c2pa_adapter::verify_c2pa(mime, source)
             {
                 Ok(c2pa_adapter::C2paReport { outcome, manifest_json, cert_chain }) =>
                 {
@@ -205,11 +234,11 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
     VerificationResult
     {
         schema_version: SCHEMA_VERSION.to_string(),
-        media_type: detected,
+        media_type: media_type.map(str::to_string),
 
         status,
         reason,
-        byte_length: bytes.len(),
+        byte_length,
         manifest_json,
 
         checks: vec![
@@ -232,7 +261,7 @@ fn verify_image_internal(bytes: &[u8]) -> VerificationResult
 
 pub fn verify_image_json(bytes: &[u8]) -> String
 {
-    let result = verify_image_internal(bytes);
+    let result = verify_image_result(bytes);
 
     serde_json::to_string_pretty(&result)
         .expect("Failed to serialize VerificationResult to JSON")
@@ -241,7 +270,7 @@ pub fn verify_image_json(bytes: &[u8]) -> String
 #[wasm_bindgen]
 pub fn verify_image(bytes: &[u8]) -> JsValue
 {
-    to_js(&verify_image_internal(bytes))
+    to_js(&verify_image_result(bytes))
 }
 
 /// Derive schema 1.1 context from a stored manifest report.
@@ -260,46 +289,7 @@ fn to_js<T: Serialize>(value: &T) -> JsValue
 
 pub fn verify_image_result(bytes: &[u8]) -> VerificationResult
 {
-    verify_image_internal(bytes)
-}
-
-fn detect_mime(bytes: &[u8]) -> Option<&'static str>
-{
-    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF
-    {
-        return Some("image/jpeg");
-    }
-
-    if bytes.len() >= 8
-        && bytes[0] == 0x89
-        && bytes[1] == 0x50
-        && bytes[2] == 0x4E
-        && bytes[3] == 0x47
-        && bytes[4] == 0x0D
-        && bytes[5] == 0x0A
-        && bytes[6] == 0x1A
-        && bytes[7] == 0x0A
-    {
-        return Some("image/png");
-    }
-
-    if bytes.starts_with(b"%PDF-") {
-        return Some("application/pdf");
-    }
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        return Some("image/gif");
-    }
-    if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
-        return Some("image/tiff");
-    }
-    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") {
-        return match &bytes[8..12] {
-            b"WEBP" => Some("image/webp"),
-            b"WAVE" => Some("audio/wav"),
-            _ => None,
-        };
-    }
-    None
+    verify_media(Cursor::new(bytes)).expect("reading from memory cannot fail")
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -310,7 +300,7 @@ pub struct VerificationResult
 
     pub status: VerificationStatus,
     pub reason: Option<VerificationReason>,
-    pub byte_length: usize,
+    pub byte_length: u64,
     pub manifest_json: Option<String>,
 
     pub checks: Vec<VerificationCheck>,
@@ -348,11 +338,11 @@ mod tests
 
     fn assert_deterministic(bytes: &[u8], iterations: usize)
     {
-        let first = stable_json(verify_image_internal(bytes));
+        let first = stable_json(verify_image_result(bytes));
 
         for _ in 0..iterations
         {
-            let next = stable_json(verify_image_internal(bytes));
+            let next = stable_json(verify_image_result(bytes));
             assert_eq!(first, next);
         }
     }
@@ -382,7 +372,7 @@ mod tests
     fn manifest_report_keys_are_sorted()
     {
         let bytes = read_fixture(".local/fixtures/c2pa/verification_states/verified_intact.jpg");
-        let manifest_json = verify_image_internal(&bytes).manifest_json.unwrap();
+        let manifest_json = verify_image_result(&bytes).manifest_json.unwrap();
 
         let mut sorted: serde_json::Value = serde_json::from_str(&manifest_json).unwrap();
         sorted.sort_all_objects();
@@ -394,29 +384,5 @@ mod tests
     {
         let bytes = read_fixture(".local/fixtures/batch_sets/nested/level1/level2/binary_diff_but_signed.jpg");
         assert_deterministic(&bytes, 50);
-    }
-}
-
-#[cfg(test)]
-mod media_detection_tests {
-    use super::detect_mime;
-    #[test]
-    fn recognizes_supported_containers_from_bytes() {
-        for (bytes, mime) in [
-            (&b"%PDF-"[..], "application/pdf"),
-            (&b"GIF87a"[..], "image/gif"),
-            (&b"GIF89a"[..], "image/gif"),
-            (&b"II\x2a\x00"[..], "image/tiff"),
-            (&b"MM\x00\x2a"[..], "image/tiff"),
-            (&b"RIFF\x04\x00\x00\x00WEBP"[..], "image/webp"),
-            (&b"RIFF\x04\x00\x00\x00WAVE"[..], "audio/wav"),
-        ] {
-            assert_eq!(detect_mime(bytes), Some(mime));
-            for length in 0..bytes.len() {
-                assert_eq!(detect_mime(&bytes[..length]), None);
-            }
-        }
-        assert_eq!(detect_mime(b"RIFF\x04\x00\x00\x00AVI "), None);
-        assert_eq!(detect_mime(b"not actually a picture.webp"), None);
     }
 }

@@ -2,6 +2,22 @@
 
 All notable changes to `calverify` are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - 2026-12-27
+
+### Added
+
+- Support for HEIC, HEIF, AVIF, MP4, M4V, MOV and M4A files.
+- `--exclude` leaves files or folders out of a scan, such as `--exclude '*.app'`.
+
+### Changed
+
+- `--verbose` explains the result in one line instead of two similar ones.
+- Large files are no longer loaded into memory all at once.
+
+### Fixed
+
+- When a folder can't be opened, the message is clearer, and `calverify` now also says if it found no other files to check.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
@@ -49,6 +65,7 @@ All notable changes to `calverify` are listed here. Versions follow [Semantic Ve
 
 First public release.
 
+[0.4.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.4.0
 [0.3.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.3.0
 [0.2.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.2.0
 [0.1.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.1.0
