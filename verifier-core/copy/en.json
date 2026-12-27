@@ -36,6 +36,7 @@
     "reasons": {
         "UNSUPPORTED_MIME": "Unsupported file format.",
         "C2PA_PARSE_ERROR": "The record in this file couldn't be read.",
+        "C2PA_REMOTE_MANIFEST": "This file links to a record stored online. This tool works offline, so the record wasn't checked.",
         "C2PA_NO_MANIFEST": "No supported signed content record was found in this file.",
         "WASM_INIT_FAILED": "The verifier could not start.",
         "UNEXPECTED_ERROR": "The check could not be completed."
@@ -74,6 +75,7 @@
             "claimSignature.missing": "The record is missing a required signature.",
             "claimSignature.outsideValidity": "The signing certificate wasn't valid when the record was signed.",
             "signingCredential.untrusted": "The verification library did not establish recognition of this signing credential.",
+            "signingCredential.expired": "The signing certificate is outside its validity dates. When a record has no verified timestamp, this is judged by today's date.",
             "signingCredential.invalid": "The signing certificate doesn't meet the rules for signing.",
             "signingCredential.ocsp.revoked": "The issuer says this certificate was cancelled.",
             "signingCredential.ocsp.skipped": "The online check for cancelled certificates was skipped.",

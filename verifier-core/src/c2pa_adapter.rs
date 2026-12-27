@@ -1,6 +1,9 @@
 use std::io::Cursor;
 
-use c2pa::{Reader, ValidationState};
+use c2pa::{Error, Reader, ValidationState};
+use serde_json::Value;
+
+use crate::inspection;
 
 #[derive(Debug, Clone)]
 pub enum C2paOutcome
@@ -21,6 +24,14 @@ pub struct C2paReport
     pub cert_chain: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum C2paFailure
+{
+    /// The file only links to a record stored elsewhere, and this verifier never goes online.
+    RemoteManifest,
+    Unreadable,
+}
+
 impl C2paReport
 {
     fn unsigned() -> Self
@@ -29,13 +40,14 @@ impl C2paReport
     }
 }
 
-pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, String>
+pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, C2paFailure>
 {
     let stream = Cursor::new(bytes);
 
     let reader = match Reader::from_stream(mime, stream)
     {
         Ok(reader) => reader,
+        Err(Error::RemoteManifestUrl(_)) => return Err(C2paFailure::RemoteManifest),
         Err(e) =>
         {
             // In some c2pa-rs versions, assets with no C2PA/JUMBF data can fail during Reader creation.
@@ -56,7 +68,7 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, String>
                 return Ok(C2paReport::unsigned());
             }
 
-            return Err("C2PA_PARSE_ERROR".to_string());
+            return Err(C2paFailure::Unreadable);
         }
     };
 
@@ -65,12 +77,14 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, String>
         return Ok(C2paReport::unsigned());
     }
 
-    let state = reader.validation_state();
+    let report = manifest_report(&reader)?;
 
-    let outcome = match state
+    let outcome = match reader.validation_state()
     {
         ValidationState::Trusted => C2paOutcome::ValidatesCryptographically,
         ValidationState::Valid => C2paOutcome::ValidatesWithoutTrustPolicy,
+        ValidationState::Invalid if inspection::rejected_only_by_current_date(&report) =>
+            C2paOutcome::ValidatesWithoutTrustPolicy,
         ValidationState::Invalid => C2paOutcome::Invalid,
     };
 
@@ -79,5 +93,15 @@ pub fn verify_c2pa_bytes(mime: &str, bytes: &[u8]) -> Result<C2paReport, String>
         .map(|info| info.cert_chain().to_string())
         .filter(|pem| !pem.is_empty());
 
-    Ok(C2paReport { outcome, manifest_json: reader.json(), cert_chain })
+    let manifest_json = serde_json::to_string_pretty(&report).map_err(|_| C2paFailure::Unreadable)?;
+
+    Ok(C2paReport { outcome, manifest_json, cert_chain })
+}
+
+/// The SDK's report with keys sorted: its own key order changes from run to run.
+fn manifest_report(reader: &Reader) -> Result<Value, C2paFailure>
+{
+    let mut report: Value = serde_json::from_str(&reader.json()).map_err(|_| C2paFailure::Unreadable)?;
+    report.sort_all_objects();
+    Ok(report)
 }

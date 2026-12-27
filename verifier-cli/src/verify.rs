@@ -1,39 +1,47 @@
 // verifier-cli/src/verify.rs
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::Path;
 
 use verifier_core::VerificationResult;
 
-/// Output fields the user asked to omit; derived context is computed before stripping.
-pub struct Strip
-{
-    pub manifest: bool,
-    pub assertions: bool,
-    pub certificates: bool,
-}
+use crate::cli::{Cli, STDIN};
 
-pub fn verify_one(path: &Path, strip: &Strip) -> Result<VerificationResult, String>
+/// Verifies one input and drops the fields the user asked to leave out.
+/// Derived context is computed before anything is dropped.
+pub fn verify_one(path: &Path, cli: &Cli) -> Result<VerificationResult, String>
 {
-    let bytes = fs::read(path)
-        .map_err(|e| format!("{}: failed to read file: {}", path.display(), e))?;
+    let bytes = read_input(path).map_err(|e| format!("{}: {}", path.display(), e))?;
 
     let mut result = verifier_core::verify_image_result(&bytes);
 
-    if strip.manifest
+    if cli.no_manifest
     {
         result.manifest_json = None;
     }
 
-    if strip.assertions
+    if cli.no_assertions
     {
         result.assertions = None;
     }
 
-    if strip.certificates
+    if cli.no_certificates
     {
         result.certificates = None;
     }
 
     Ok(result)
+}
+
+fn read_input(path: &Path) -> io::Result<Vec<u8>>
+{
+    if path != Path::new(STDIN)
+    {
+        return fs::read(path);
+    }
+
+    let mut bytes = Vec::new();
+    io::stdin().read_to_end(&mut bytes)?;
+    Ok(bytes)
 }

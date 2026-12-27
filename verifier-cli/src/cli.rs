@@ -1,78 +1,181 @@
 // verifier-cli/src/cli.rs
 
 use clap::{Parser, ValueEnum};
-use std::path::PathBuf;
+use clap_complete::Shell;
+use std::path::{Path, PathBuf};
+
+use verifier_core::VerificationStatus;
+
+/// The input that means "read one file from standard input".
+pub const STDIN: &str = "-";
+
+const EXAMPLES: &str = "\
+Examples:
+  calverify photo.jpg                        Check one file
+  calverify a.jpg b.png scans/               Check several files and folders
+  calverify media/ -R --only tampered        List only the files that failed
+  calverify media/ -R --format jsonl > log   Write one JSON result per line
+  cat photo.jpg | calverify -                Check piped input
+
+Exit codes: 0 clean, 1 something couldn't be verified, 2 something failed
+validation, 64 and above mean the run didn't finish.";
 
 #[derive(Parser, Debug)]
 #[command(
     name = "calverify",
-    about = "Verify C2PA integrity for a single media file or batch-verify a directory",
+    about = "Check the C2PA Content Credentials in media files",
+    after_help = EXAMPLES,
     version
 )]
 pub struct Cli
 {
-    /// File or directory to verify
-    pub input: PathBuf,
+    /// Files or directories to check, or - to read one file from standard input
+    #[arg(required = true, value_name = "INPUT")]
+    pub inputs: Vec<PathBuf>,
 
-    /// Recurse into subdirectories (when input is a directory)
+    /// Include files in subdirectories
     #[arg(short = 'R', long)]
     pub recursive: bool,
 
-    /// Glob pattern filter (only applied to supported media candidates)
-    /// Examples:
-    ///   --glob '*.jpg'
-    ///   --glob '**/*.{jpg,jpeg,png}'
-    ///   --glob '*.jpg,**/*.png'   (comma-separated)
-    #[arg(long)]
+    /// Only check files matching these comma-separated patterns, e.g. '*.jpg,*.png'
+    ///
+    /// A pattern can match the file name or its path inside the scanned directory.
+    #[arg(long, value_name = "PATTERNS")]
     pub glob: Option<String>,
 
-    /// Strip manifest_json from output (keeps status/reason/etc.)
+    /// Output format [default: human in a terminal, json-pretty otherwise]
+    #[arg(long, value_enum)]
+    pub format: Option<OutputFormat>,
+
+    /// Show every detail in human output: checks, certificates, identities and history
+    #[arg(short, long)]
+    pub verbose: bool,
+
+    /// Print no results or summary, only errors; the exit code gives the outcome
+    ///
+    /// A report requested with --out is still written.
+    #[arg(short, long, conflicts_with = "verbose")]
+    pub quiet: bool,
+
+    /// Only report files with these comma-separated statuses
+    ///
+    /// Every file is still checked, counted in the summary and reflected in the exit code.
+    #[arg(long, value_enum, value_delimiter = ',', ignore_case = true, value_name = "STATUS")]
+    pub only: Vec<StatusFilter>,
+
+    /// Leave manifest_json out of JSON output
     #[arg(long)]
     pub no_manifest: bool,
 
-    /// Strip assertions from output (verbatim active-manifest assertions; other context is kept)
+    /// Leave assertions out of JSON output
     #[arg(long)]
     pub no_assertions: bool,
 
-    /// Strip the signer's certificate chain from output (other context is kept)
+    /// Leave the signer's certificate chain out of the output
     #[arg(long)]
     pub no_certificates: bool,
 
-    /// Output format
-    #[arg(long, value_enum, default_value_t = OutputFormat::JsonPretty)]
-    pub format: OutputFormat,
-
-    /// Write output to a file (otherwise prints to stdout)
+    /// Write the report to a file; without PATH, to calverify-results.<ext>
     #[arg(short, long, num_args = 0..=1, value_name = "PATH")]
     pub out: Option<Option<PathBuf>>,
 
-    /// Copy input files into status-based folders under this directory
+    /// Copy each file into a folder named after its status under DIR
     ///
-    /// Creates the directory if it does not exist.
-    /// Files are copied (not moved) into:
-    ///   verified_intact/
-    ///   tampered/
-    ///   unsigned/
-    ///   unverifiable/
-    ///   unsupported/
+    /// Creates verified_intact/, tampered/, unsigned/, unverifiable/ and unsupported/ as
+    /// needed. Originals are never moved or changed.
     #[arg(long, value_name = "DIR")]
     pub sort_to: Option<PathBuf>,
+
+    /// Print a completion script for your shell
+    #[arg(long, value_enum, value_name = "SHELL", exclusive = true)]
+    pub completions: Option<Shell>,
+
+    /// Print the manual page (roff)
+    #[arg(long, exclusive = true)]
+    pub man: bool,
+}
+
+impl Cli
+{
+    pub fn reads_stdin(&self) -> bool
+    {
+        self.inputs.iter().any(|input| input == Path::new(STDIN))
+    }
+
+    /// An explicit format wins. Otherwise people get text and programs get JSON.
+    pub fn output_format(&self, stdout_is_terminal: bool) -> OutputFormat
+    {
+        let for_reading = self.verbose || (stdout_is_terminal && self.out.is_none());
+
+        self.format.unwrap_or(if for_reading { OutputFormat::Human } else { OutputFormat::JsonPretty })
+    }
+
+    pub fn reports(&self, status: &VerificationStatus) -> bool
+    {
+        self.only.is_empty() || self.only.iter().any(|filter| filter.status() == *status)
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum OutputFormat
+{
+    /// One JSON array, indented
+    JsonPretty,
+
+    /// One JSON array, compact
+    Json,
+
+    /// One JSON object per line
+    Jsonl,
+
+    /// Text for reading; the layout may change between versions
+    Human,
 }
 
 #[derive(Copy, Clone, Debug, ValueEnum)]
-pub enum OutputFormat
+#[value(rename_all = "snake_case")]
+pub enum StatusFilter
 {
-    #[value(name = "json-pretty")]
-    JsonPretty,
+    #[value(alias = "verified-intact")]
+    VerifiedIntact,
+    Tampered,
+    Unsigned,
+    Unverifiable,
+    Unsupported,
+}
 
-    #[value(name = "json")]
-    Json,
+impl StatusFilter
+{
+    fn status(self) -> VerificationStatus
+    {
+        match self
+        {
+            StatusFilter::VerifiedIntact => VerificationStatus::VerifiedIntact,
+            StatusFilter::Tampered => VerificationStatus::Tampered,
+            StatusFilter::Unsigned => VerificationStatus::Unsigned,
+            StatusFilter::Unverifiable => VerificationStatus::Unverifiable,
+            StatusFilter::Unsupported => VerificationStatus::Unsupported,
+        }
+    }
+}
 
-    /// One JSON object per line (stream-friendly)
-    #[value(name = "jsonl")]
-    Jsonl,
+#[cfg(test)]
+mod tests
+{
+    use super::*;
 
-    /// Human readable blocks (not stable for machines)
-    #[value(name = "human")]
-    Human,
+    fn format_for(args: &[&str], stdout_is_terminal: bool) -> OutputFormat
+    {
+        Cli::parse_from([&["calverify", "photo.jpg"], args].concat()).output_format(stdout_is_terminal)
+    }
+
+    #[test]
+    fn terminals_get_text_and_programs_get_json()
+    {
+        assert_eq!(format_for(&[], true), OutputFormat::Human);
+        assert_eq!(format_for(&[], false), OutputFormat::JsonPretty);
+        assert_eq!(format_for(&["--out"], true), OutputFormat::JsonPretty);
+        assert_eq!(format_for(&["--verbose"], false), OutputFormat::Human);
+        assert_eq!(format_for(&["--format", "jsonl"], true), OutputFormat::Jsonl);
+    }
 }

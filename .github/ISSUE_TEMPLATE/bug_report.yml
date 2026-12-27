@@ -1,0 +1,40 @@
+name: Bug report
+description: Something calverify got wrong or couldn't do
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: For security problems, please don't open an issue. Report them privately as described in SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: calverify version
+      description: Output of `calverify --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [macOS (Apple silicon), macOS (Intel), Linux (x86_64), Linux (ARM64), Windows]
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The command you ran and what it printed. Add `--format json` output if the result looks wrong.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Sample file
+      description: If you can share the file, attach it or link to it.

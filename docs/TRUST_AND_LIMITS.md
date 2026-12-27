@@ -1,5 +1,4 @@
 # Trust and Limits
-## Content Assurance Layer
 
 ---
 
@@ -64,28 +63,19 @@ If trust evaluation is introduced in future phases, it will be represented as a 
 
 ---
 
-## 5. Language Constraints (UI & Docs)
+## 5. Wording
 
-Allowed language:
-- “Cryptographically verified”
-- “Signature valid / invalid”
-- “Manifest intact / does not match file”
+Results describe what the cryptography shows, such as “signature valid” or “record does not match the file”.
 
-Disallowed language:
-- “Authentic”
-- “True”
-- “Real”
-- “Fake”
-- “Trustworthy”
+They never call content “authentic”, “true”, “real”, “fake” or “trustworthy”, because a signature cannot establish any of those.
 
 ---
 
-## 6. Privacy Guarantees
+## 6. Privacy
 
-- Files never leave the user’s device
-- No uploads or retention
-- No analytics tied to file contents
-- No fingerprinting or tracking
+- Files are read locally and never uploaded.
+- Verification makes no network requests.
+- No telemetry or usage data is collected.
 
 ---
 

@@ -1,24 +1,145 @@
 // verifier-cli/src/human.rs
 
-use std::io::Write;
+use std::io::{self, Write};
+
+use anstyle::{AnsiColor, Style};
 
 use verifier_core::copy::{self, Catalog};
-use verifier_core::{Certificates, IdentityClaim, EvidenceCategory, EvidenceScope, HistoryRecord, HistoryRelationship, Validation, VerificationResult, VerificationStatus};
+use verifier_core::{Certificates, IdentityClaim, ValidationEvidence, EvidenceCategory, EvidenceScope, HistoryRecord, HistoryRelationship, Validation, VerificationResult, VerificationStatus};
 
 // Matches the UI's report exports: later records stay in the manifest report.
 const HISTORY_LIMIT: usize = 3;
 
-pub fn write_human_block<W: Write + ?Sized>(
+const UNRECOGNIZED_SIGNER: &str = "signingCredential.untrusted";
+
+const DIM: Style = Style::new().dimmed();
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Detail
+{
+    /// One line per file, plus the cause when a check failed.
+    Brief,
+
+    /// Brief, plus what the result means and who signed: for a single file.
+    Explained,
+
+    /// Everything the verifier reports.
+    Full,
+}
+
+pub fn write_result(
+    writer: &mut dyn Write,
+    path: &str,
+    result: &VerificationResult,
+    detail: Detail,
+) -> io::Result<()>
+{
+    write_heading(writer, path, &result.status)?;
+
+    // Names and titles come from the file, so they are cleaned before reaching a terminal.
+    let mut body = Vec::new();
+    match detail
+    {
+        Detail::Brief => write_cause(&mut body, result)?,
+        Detail::Explained => write_explanation(&mut body, result)?,
+        Detail::Full => write_details(&mut body, path, result)?,
+    }
+    writer.write_all(without_control_characters(&String::from_utf8_lossy(&body)).as_bytes())?;
+
+    if detail == Detail::Explained && result.validation.is_some()
+    {
+        writeln!(writer, "  {DIM}Add --verbose for the full record.{DIM:#}")?;
+    }
+
+    Ok(())
+}
+
+fn write_heading(writer: &mut dyn Write, path: &str, status: &VerificationStatus) -> io::Result<()>
+{
+    let (symbol, style) = match status
+    {
+        VerificationStatus::VerifiedIntact => ("✓", AnsiColor::Green.on_default()),
+        VerificationStatus::Tampered => ("✗", AnsiColor::Red.on_default().bold()),
+        VerificationStatus::Unsigned => ("-", DIM),
+        VerificationStatus::Unverifiable | VerificationStatus::Unsupported => ("?", AnsiColor::Yellow.on_default()),
+    };
+    let badge = &copy::en().status.get(status).badge;
+
+    writeln!(writer, "{style}{symbol} {badge:<20}{style:#} {}", without_control_characters(path).replace('\n', " "))
+}
+
+fn without_control_characters(text: &str) -> String
+{
+    text.chars()
+        .map(|c| if c.is_control() && c != '\n' { char::REPLACEMENT_CHARACTER } else { c })
+        .collect()
+}
+
+fn write_cause<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Result<()>
+{
+    let copy = copy::en();
+
+    match result.status
+    {
+        VerificationStatus::Tampered => {}
+        VerificationStatus::Unverifiable =>
+        {
+            if let Some(reason) = &result.reason
+            {
+                writeln!(writer, "    {}", copy.reason(reason))?;
+            }
+        }
+        _ => return Ok(()),
+    }
+
+    let failures = result.validation.iter().flat_map(|v| &v.evidence)
+        .filter(|e| e.category == EvidenceCategory::Failure && e.code != UNRECOGNIZED_SIGNER);
+
+    for failure in failures
+    {
+        writeln!(writer, "    {}", describe_note(copy, failure))?;
+    }
+
+    Ok(())
+}
+
+fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Result<()>
+{
+    let copy = copy::en();
+
+    writeln!(writer, "  {}", copy.status.get(&result.status).line)?;
+    write_cause(writer, result)?;
+
+    if let Some(signer) = &result.signer
+    {
+        let h = &copy.history;
+        let fields = [(&h.signer, &signer.common_name), (&h.issuer, &signer.issuer), (&h.signing_time, &signer.time)];
+        for (label, value) in fields
+        {
+            if let Some(value) = value
+            {
+                writeln!(writer, "  {}: {}", label, value)?;
+            }
+        }
+    }
+
+    if let Some(validation) = &result.validation
+    {
+        writeln!(writer, "  {}: {}", copy.inspection.credential, copy.policy(validation.checks.credential))?;
+    }
+
+    Ok(())
+}
+
+fn write_details<W: Write>(
     writer: &mut W,
     path: &str,
     result: &VerificationResult,
-) -> Result<(), std::io::Error>
+) -> io::Result<()>
 {
     let copy = copy::en();
     let status = copy.status.get(&result.status);
 
-    writeln!(writer, "{}", path)?;
-    writeln!(writer, "  Status:  {}", status.badge)?;
     writeln!(writer, "  Info:    {}", status.line)?;
     writeln!(writer, "  Context: {}", copy.result_context.get(&result.status))?;
 
@@ -56,12 +177,12 @@ pub fn write_human_block<W: Write + ?Sized>(
 }
 
 /// Explicit SDK results only; an unreported check is shown as such, never inferred.
-fn write_validation<W: Write + ?Sized>(
+fn write_validation<W: Write>(
     writer: &mut W,
     copy: &Catalog,
     validation: &Validation,
     status: &VerificationStatus,
-) -> Result<(), std::io::Error>
+) -> io::Result<()>
 {
     let c = &copy.inspection;
     let checks = &validation.checks;
@@ -88,17 +209,7 @@ fn write_validation<W: Write + ?Sized>(
 
     for note in notes
     {
-        let heading = match (note.code.as_str(), note.scope)
-        {
-            ("signingCredential.untrusted", _) => &c.trust_note,
-            ("assertion.dataHash.mismatch", _) => &c.hash_check,
-            (_, EvidenceScope::Active) => &c.active_record,
-            (_, EvidenceScope::Ingredient) => &c.ingredient_record,
-            (_, EvidenceScope::Unscoped) => &c.sdk_report,
-        };
-        let message = c.messages.get(&note.code).or(note.explanation.as_ref()).unwrap_or(&note.code);
-
-        writeln!(writer, "    - {}: {} [{}]", heading, message, note.code)?;
+        writeln!(writer, "    - {} [{}]", describe_note(copy, note), note.code)?;
 
         if let Some(location) = &note.location
         {
@@ -109,12 +220,28 @@ fn write_validation<W: Write + ?Sized>(
     Ok(())
 }
 
+fn describe_note(copy: &Catalog, note: &ValidationEvidence) -> String
+{
+    let c = &copy.inspection;
+    let heading = match (note.code.as_str(), note.scope)
+    {
+        (UNRECOGNIZED_SIGNER, _) => &c.trust_note,
+        ("assertion.dataHash.mismatch", _) => &c.hash_check,
+        (_, EvidenceScope::Active) => &c.active_record,
+        (_, EvidenceScope::Ingredient) => &c.ingredient_record,
+        (_, EvidenceScope::Unscoped) => &c.sdk_report,
+    };
+    let message = c.messages.get(&note.code).or(note.explanation.as_ref()).unwrap_or(&note.code);
+
+    format!("{}: {}", heading, message)
+}
+
 /// Supplied chain facts only; acceptance is reported under validation details.
-fn write_certificates<W: Write + ?Sized>(
+fn write_certificates<W: Write>(
     writer: &mut W,
     copy: &Catalog,
     certificates: &Certificates,
-) -> Result<(), std::io::Error>
+) -> io::Result<()>
 {
     let c = &copy.certificates;
 
@@ -134,11 +261,11 @@ fn write_certificates<W: Write + ?Sized>(
 }
 
 /// Decoded identity content, never confirmed by this verifier.
-fn write_identities<W: Write + ?Sized>(
+fn write_identities<W: Write>(
     writer: &mut W,
     copy: &Catalog,
     claims: &[IdentityClaim],
-) -> Result<(), std::io::Error>
+) -> io::Result<()>
 {
     let c = &copy.identity;
 
@@ -193,13 +320,13 @@ fn write_identities<W: Write + ?Sized>(
 }
 
 /// Linked records as reported; position does not establish when events occurred.
-fn write_history<W: Write + ?Sized>(
+fn write_history<W: Write>(
     writer: &mut W,
     copy: &Catalog,
     path: &str,
     history: &[HistoryRecord],
     status: &VerificationStatus,
-) -> Result<(), std::io::Error>
+) -> io::Result<()>
 {
     let h = &copy.history;
 
@@ -250,4 +377,16 @@ fn write_history<W: Write + ?Sized>(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    #[test]
+    fn text_from_a_file_cannot_send_terminal_commands()
+    {
+        assert_eq!(without_control_characters("a\u{1b}[2Jb\nc\r"), "a\u{fffd}[2Jb\nc\u{fffd}");
+    }
 }

@@ -4,16 +4,18 @@
 [![Latest release](https://img.shields.io/github/v/release/cam-carlson-llc/calvin-verify-cli)](https://github.com/cam-carlson-llc/calvin-verify-cli/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`calverify` checks the [C2PA](https://c2pa.org) Content Credentials embedded in media files and reports whether the signed record still matches the file. It runs offline, never modifies your files, and produces the same output for the same input every time.
+`calverify` checks the [C2PA](https://c2pa.org) Content Credentials embedded in media files and reports whether the signed record still matches the file. It runs offline, never modifies your files, and gives the same file the same status every time.
 
 It is built for batch scanning, scripts and CI pipelines. A browser version that runs the same engine is at [calverify.com](https://calverify.com).
 
 ```console
-$ calverify photo.jpg --format human
-photo.jpg
-  Status:  Validation failed
-  Info:    The signed record didn't pass the check. This doesn't tell you what changed, or why.
-  ...
+$ calverify photos/
+✓ Integrity validated  photos/harbor.jpg
+✗ Validation failed    photos/market.jpg
+    File contents check: The file's contents don't match what the signed record expects.
+- No provenance found  photos/skyline.jpg
+
+3 files checked: 1 tampered, 1 unsigned, 1 verified intact
 ```
 
 ## What it does and doesn't tell you
@@ -44,13 +46,18 @@ Each [release](https://github.com/cam-carlson-llc/calvin-verify-cli/releases/lat
 
 Linux binaries are statically linked and run on any distribution.
 
-Every binary ships with a `.sha256` checksum file and a signed [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) from GitHub Actions. To check a download on macOS or Linux:
+Every binary ships with a `.sha256` checksum file and a signed [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) from GitHub Actions. To download and check a binary on macOS or Linux:
 
 ```bash
-shasum -a 256 -c calverify-vX.Y.Z-aarch64-apple-darwin.sha256
-chmod +x calverify-vX.Y.Z-aarch64-apple-darwin
-mv calverify-vX.Y.Z-aarch64-apple-darwin /usr/local/bin/calverify
+BASE=https://github.com/cam-carlson-llc/calvin-verify-cli/releases/latest/download
+FILE=calverify-vX.Y.Z-aarch64-apple-darwin
+curl -LO "$BASE/$FILE" -LO "$BASE/$FILE.sha256"
+shasum -a 256 -c "$FILE.sha256"
+chmod +x "$FILE"
+sudo mv "$FILE" /usr/local/bin/calverify
 ```
+
+The binaries are not notarized by Apple. If you download one with a web browser instead, macOS blocks it on first run. Clear that with `xattr -d com.apple.quarantine calverify`. Homebrew and `curl` downloads are not affected.
 
 On Windows (PowerShell), compare the hash with the contents of the `.sha256` file:
 
@@ -75,14 +82,29 @@ cargo install --locked --path verifier-cli
 ## Usage
 
 ```text
-calverify [OPTIONS] <INPUT>
+calverify [OPTIONS] <INPUT>...
 ```
 
-`<INPUT>` is a file or a directory.
+Each `<INPUT>` is a file or a directory. Use `-` to read one file from standard input.
+
+In a terminal, `calverify` prints a short text result. When its output is piped or saved, it writes JSON. Use `--format` to choose.
 
 ```bash
-# One file, readable output
-calverify photo.jpg --format human
+# One file, or several files and folders
+calverify photo.jpg
+calverify photo.jpg scan.pdf ./media
+
+# Everything known about one file
+calverify photo.jpg --verbose
+
+# List only the files that failed
+calverify ./media --recursive --only tampered
+
+# Use the exit code alone in a script
+calverify ./media --recursive --quiet
+
+# Check piped input
+curl -s https://example.com/photo.jpg | calverify -
 
 # A whole directory tree as JSON Lines, without the raw manifest
 calverify ./media --recursive --format jsonl --no-manifest
@@ -99,18 +121,25 @@ calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 | Option | Description |
 | --- | --- |
 | `-R`, `--recursive` | Recurse into subdirectories. |
-| `--glob <PATTERNS>` | Comma-separated glob patterns, for example `'*.jpg,**/*.png'`. |
-| `--format <FORMAT>` | `json-pretty` (default), `json`, `jsonl` or `human`. `human` is for reading, not parsing. |
+| `--glob <PATTERNS>` | Comma-separated glob patterns, for example `'*.jpg,press/*.{png,webp}'`. A pattern can match a file name or its path inside the directory. |
+| `--format <FORMAT>` | `human`, `json-pretty`, `json` or `jsonl`. The default is `human` in a terminal and `json-pretty` otherwise. `human` is for reading, not parsing. |
+| `-v`, `--verbose` | Show every detail in `human` output: checks, certificates, identities and history. |
+| `-q`, `--quiet` | Print only errors. The exit code gives the outcome, and `--out` still writes its report. |
+| `--only <STATUS>` | Report only these comma-separated statuses, for example `tampered,unverifiable`. Every file is still checked and counts toward the summary and exit code. |
 | `--no-manifest` | Leave out `manifest_json`. |
 | `--no-assertions` | Leave out `assertions`. |
 | `--no-certificates` | Leave out the signer's certificate chain. |
 | `-o`, `--out [PATH]` | Write the report to a file. With no value, writes `calverify-results.<ext>` in the current directory, numbering it if the name is taken. A `PATH` ending in `/` is a directory. An existing file is never overwritten. |
-| `--sort-to <DIR>` | Copy each input file into `verified_intact/`, `tampered/`, `unsigned/`, `unverifiable/` or `unsupported/` under `DIR`. Originals are never moved or changed. |
+| `--sort-to <DIR>` | Copy each input file into `verified_intact/`, `tampered/`, `unsigned/`, `unverifiable/` or `unsupported/` under `DIR`. Originals are never moved or changed. These folders are skipped if they are inside a directory being scanned. |
+| `--completions <SHELL>` | Print a completion script for `bash`, `zsh`, `fish`, `powershell` or `elvish`. Homebrew installs these for you. |
+| `--man` | Print the manual page. |
 | `-V`, `--version` | Print the version. |
 
 ### Supported files
 
-JPEG, PNG, WebP, GIF, TIFF, WAV and PDF. Other files in a directory are skipped.
+JPEG, PNG, WebP, GIF, TIFF, WAV and PDF. Other files in a directory are skipped. A file you name directly is always checked, and reported as `UNSUPPORTED` if its format is not one of these.
+
+Colors are turned off when output is not a terminal or when `NO_COLOR` is set.
 
 ## Statuses
 
@@ -119,8 +148,8 @@ JPEG, PNG, WebP, GIF, TIFF, WAV and PDF. Other files in a directory are skipped.
 | `VERIFIED_INTACT` | A C2PA record is present and its integrity checks pass for this file. |
 | `TAMPERED` | A C2PA record is present but the file no longer matches it, or its signature fails. |
 | `UNSIGNED` | No C2PA record was found. |
-| `UNVERIFIABLE` | A record was found but could not be evaluated, for example because it is damaged. |
-| `UNSUPPORTED` | The file type is not supported. |
+| `UNVERIFIABLE` | A record was found but could not be evaluated, for example because it is damaged or stored online. |
+| `UNSUPPORTED` | The file's contents are not a supported format. |
 
 `VERIFIED_INTACT` describes the bytes the record covers. It does not promise that no byte in the file has changed, and it does not mean the signer is recognized: an untrusted signing certificate is reported in the validation details (for example `signingCredential.untrusted`) but does not change the status.
 
@@ -130,7 +159,7 @@ JSON output is a stable, versioned contract. `json` and `json-pretty` print an a
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "path": "photo.jpg",
   "media_type": "image/jpeg",
   "byte_length": 1325271,
@@ -140,7 +169,7 @@ JSON output is a stable, versioned contract. `json` and `json-pretty` print an a
   "checks": [{ "type": "c2pa_integrity", "result": "fail" }],
   "warnings": [],
   "signer": { "…": "…" },
-  "certificates": [ "…" ],
+  "certificates": { "chain": [ "…" ] },
   "assertions": [ "…" ],
   "identities": [],
   "validation": { "…": "…" },
@@ -168,7 +197,7 @@ Tool error values follow BSD `sysexits.h`, so they never overlap with a result.
 
 ## Design principles
 
-- Deterministic: identical input bytes always produce identical output.
+- Deterministic: the same file always gets the same status. Its output is identical too, with one exception: if a record has no verified timestamp, the validation details note when its signing certificate has expired by today's date.
 - Offline: no network access during verification.
 - Read-only: input files are never modified.
 - No heuristics: no scoring, guessing or AI detection. Only what the cryptography shows.
@@ -190,3 +219,5 @@ Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.m
 ## License
 
 [MIT](LICENSE) © Carlson LLC
+
+calverify is built with open-source libraries under their own licenses. Each release includes their notices in `THIRD_PARTY_LICENSES.html`.

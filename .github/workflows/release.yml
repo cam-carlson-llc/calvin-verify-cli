@@ -81,7 +81,7 @@ jobs:
     name: Draft GitHub release
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
@@ -98,6 +98,11 @@ jobs:
           for file in calverify-*; do
             sha256sum "$file" > "$file.sha256"
           done
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Write third-party license notices
+        run: |
+          cargo install cargo-about --locked --features cli --version 0.9.3
+          cargo about generate --manifest-path verifier-cli/Cargo.toml about.hbs -o dist/THIRD_PARTY_LICENSES.html
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/calverify-*
@@ -105,7 +110,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v heading="## [${version}]" '
-            $0 == heading { found = 1; next }
+            index($0, heading) == 1 { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > notes.md

@@ -48,3 +48,16 @@ jobs:
         run: cargo build --release --locked -p verifier-cli
       - name: Smoke test
         run: cargo run --release --locked -p verifier-cli -- --version
+
+  licenses:
+    name: Third-party licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Fails if a dependency's license is not listed in about.toml.
+      - name: Check licenses
+        run: |
+          cargo install cargo-about --locked --features cli --version 0.9.3
+          cargo about generate --manifest-path verifier-cli/Cargo.toml about.hbs -o THIRD_PARTY_LICENSES.html

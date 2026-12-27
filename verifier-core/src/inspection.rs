@@ -203,6 +203,7 @@ const TIMESTAMP_FAILURE: &[&str] = &[
 ];
 const CREDENTIAL_SUCCESS: &[&str] = &["signingCredential.trusted"];
 const CREDENTIAL_FAILURE: &[&str] = &["signingCredential.untrusted"];
+const CREDENTIAL_EXPIRED: &str = "signingCredential.expired";
 const AUTHORITY_SUCCESS: &[&str] = &["timeStamp.trusted"];
 const AUTHORITY_FAILURE: &[&str] = &["timeStamp.untrusted"];
 
@@ -269,6 +270,43 @@ fn belongs_to(entry: &ValidationEvidence, current: Option<&str>, id: Option<&str
         }
         _ => (id.is_none() || id == current) && entry.scope == EvidenceScope::Active,
     }
+}
+
+/// True when the SDK rejected a record only because a signing certificate is outside its
+/// validity dates today. With no verified timestamp the SDK compares them to the system
+/// clock, so the same untouched file would change result once its certificate expires.
+pub fn rejected_only_by_current_date(report: &Value) -> bool
+{
+    let Some(report) = report.as_object() else { return false };
+
+    let evidence = validation_evidence(report);
+    let current = text(report.get("active_manifest"));
+    let active = check_summary(&evidence, current, None);
+
+    if active.binding != CheckOutcome::Passed || active.signature != CheckOutcome::Passed
+    {
+        return false;
+    }
+
+    let (expired, other): (Vec<_>, Vec<_>) = evidence.iter()
+        .filter(|e| e.category == EvidenceCategory::Failure)
+        .partition(|e| e.code == CREDENTIAL_EXPIRED);
+
+    let signer_recognition_only = other.iter()
+        .all(|e| e.scope == EvidenceScope::Active && CREDENTIAL_FAILURE.contains(&e.code.as_str()));
+    let judged_by_current_date = expired.iter().all(|e|
+    {
+        let record = e.location.as_deref().and_then(record_id).or(current);
+        check_summary(&evidence, current, record).timestamp != CheckOutcome::Passed
+    });
+
+    !expired.is_empty() && signer_recognition_only && judged_by_current_date
+}
+
+/// The record a location such as `self#jumbf=/c2pa/<id>/c2pa.signature` points into.
+fn record_id(location: &str) -> Option<&str>
+{
+    location.strip_prefix("self#jumbf=/c2pa/")?.split('/').next()
 }
 
 fn outcome(entries: &[&ValidationEvidence], success: &[&str], failure: &[&str]) -> CheckOutcome
@@ -485,6 +523,47 @@ mod tests
         assert_eq!(checks.signature, CheckOutcome::Passed);
         assert_eq!(checks.credential, PolicyOutcome::NotAccepted);
         assert_eq!(checks.timestamp_authority, PolicyOutcome::Recognized);
+    }
+
+    fn expired_report(success: &[&str], failure: &[&str]) -> Value
+    {
+        let findings = |codes: &[&str]| codes.iter().map(|code| finding(code, "current")).collect::<Vec<_>>();
+        json!({ "active_manifest": "current", "validation_results": { "activeManifest": {
+            "success": findings(success), "failure": findings(failure)
+        } } })
+    }
+
+    #[test]
+    fn certificate_expiry_alone_is_a_current_date_rejection()
+    {
+        let passed = ["assertion.dataHash.match", "claimSignature.validated"];
+
+        assert!(rejected_only_by_current_date(&expired_report(&passed, &["signingCredential.expired"])));
+        assert!(rejected_only_by_current_date(
+            &expired_report(&passed, &["signingCredential.expired", "signingCredential.untrusted"])));
+    }
+
+    #[test]
+    fn other_failures_are_never_excused_by_expiry()
+    {
+        let passed = ["assertion.dataHash.match", "claimSignature.validated"];
+
+        for failure in ["assertion.dataHash.mismatch", "claimSignature.mismatch", "assertion.hashedURI.mismatch", "signingCredential.invalid"]
+        {
+            assert!(!rejected_only_by_current_date(&expired_report(&passed, &["signingCredential.expired", failure])));
+        }
+
+        assert!(!rejected_only_by_current_date(&expired_report(&passed, &["signingCredential.untrusted"])));
+        assert!(!rejected_only_by_current_date(&expired_report(&passed[..1], &["signingCredential.expired"])));
+        assert!(!rejected_only_by_current_date(&expired_report(&passed[1..], &["signingCredential.expired"])));
+    }
+
+    #[test]
+    fn expiry_at_a_verified_signing_time_still_fails()
+    {
+        let passed = ["assertion.dataHash.match", "claimSignature.validated", "timeStamp.validated"];
+
+        assert!(!rejected_only_by_current_date(&expired_report(&passed, &["signingCredential.expired"])));
     }
 
     #[test]
