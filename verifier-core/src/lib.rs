@@ -10,6 +10,7 @@ pub mod identity;
 pub mod inspection;
 mod media;
 mod source;
+mod trust_list;
 
 use source::Source;
 
@@ -19,6 +20,7 @@ pub use inspection::{
     CheckOutcome, CheckSummary, EvidenceCategory, EvidenceScope, HistoryAction, HistoryRecord,
     HistoryRelationship, Inspection, PolicyOutcome, SignerInfo, Validation, ValidationEvidence,
 };
+pub use trust_list::{TrustList, TrustListError};
 
 pub const SCHEMA_VERSION: &str = "1.2";
 // -----------------------------------------------------------------------------
@@ -51,6 +53,8 @@ pub const SCHEMA_VERSION: &str = "1.2";
 //
 // Schema 1.2 adds the C2PA_REMOTE_MANIFEST reason. A certificate that has expired by
 // today's date never changes status on its own; it stays listed in validation evidence.
+//
+// A caller may supply a TrustList. It only affects credential recognition, never status.
 // -----------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -121,7 +125,10 @@ pub struct VerificationWarning
 
 /// Verifies a file without loading it into memory, so large videos are fine.
 /// An error means the file couldn't be read, so there is no result to report.
-pub fn verify_media(stream: impl Read + Seek + Send) -> io::Result<VerificationResult>
+pub fn verify_media(
+    stream: impl Read + Seek + Send,
+    trust_list: Option<&TrustList>,
+) -> io::Result<VerificationResult>
 {
     let mut source = Source::new(stream);
 
@@ -131,7 +138,7 @@ pub fn verify_media(stream: impl Read + Seek + Send) -> io::Result<VerificationR
     source.by_ref().take(media::DETECTION_BYTES).read_to_end(&mut start)?;
     source.rewind()?;
 
-    let result = verify_source(media::detect_mime(&start), byte_length, &mut source);
+    let result = verify_source(media::detect_mime(&start), byte_length, &mut source, trust_list);
 
     match source.into_error()
     {
@@ -144,6 +151,7 @@ fn verify_source(
     media_type: Option<&'static str>,
     byte_length: u64,
     source: &mut (impl Read + Seek + Send),
+    trust_list: Option<&TrustList>,
 ) -> VerificationResult
 {
 
@@ -227,9 +235,18 @@ fn verify_source(
         }
     };
 
-    let inspection = manifest_json.as_deref()
+    let mut inspection = manifest_json.as_deref()
         .map(inspection::inspect_manifest_json)
         .unwrap_or_default();
+
+    if let (Some(list), Some(chain), Some(validation)) = (trust_list, &cert_chain, &mut inspection.validation)
+    {
+        // Anyone can attach someone else's certificate, so a match needs a valid signature.
+        if validation.checks.signature == CheckOutcome::Passed && list.covers(chain)
+        {
+            validation.checks.credential = PolicyOutcome::Recognized;
+        }
+    }
 
     VerificationResult
     {
@@ -289,7 +306,7 @@ fn to_js<T: Serialize>(value: &T) -> JsValue
 
 pub fn verify_image_result(bytes: &[u8]) -> VerificationResult
 {
-    verify_media(Cursor::new(bytes)).expect("reading from memory cannot fail")
+    verify_media(Cursor::new(bytes), None).expect("reading from memory cannot fail")
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

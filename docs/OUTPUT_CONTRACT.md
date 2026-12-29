@@ -186,6 +186,11 @@ Checks are **independent, explicit, and deterministic**.
   - `binding`, `signature`, `timestamp`: `passed` | `failed` | `mixed` | `not_reported`
   - `credential`, `timestamp_authority`: `recognized` | `not_accepted` | `mixed` | `not_reported`
     (validator-policy recognition; not creator reputation or content accuracy)
+  - `credential` is `recognized` only when the CLI was given `--trust-list` and the signer's
+    certificate is on that list or was issued by a CA certificate on it, and `signature` is
+    `passed`. The record does not name the list.
+  - The list affects no other field. `evidence` and `manifest_json` can still contain
+    `signingCredential.untrusted`, because the SDK does not see the list.
 - `evidence`: array of SDK validation entries, de-duplicated, in reported order:
   - `code` (string), `location` (string or null), `explanation` (string or null)
   - `category`: `success` | `informational` | `failure` | `unspecified`
@@ -240,12 +245,12 @@ The input format is not supported by the verifier.
 
 ## 4) Determinism
 
-For identical input bytes, the verifier MUST emit identical output for all fields except `path`.
+For identical input bytes and the same trust list, if any, the verifier MUST emit identical output for all fields except `path`.
 
-One exception: when a record has no verified timestamp, the SDK compares its signing
-certificate's validity dates to the current date. A certificate outside those dates adds
-`signingCredential.expired` to `validation.evidence` and `manifest_json`. This finding
-MUST NOT change `status` or `checks` on its own.
+One exception: when a record has no timestamp from a time service the SDK recognizes, the
+SDK compares its signing certificate's validity dates to the current date. A certificate
+outside those dates adds `signingCredential.expired` to `validation.evidence` and
+`manifest_json`. This finding MUST NOT change `status` or `checks` on its own.
 
 ---
 

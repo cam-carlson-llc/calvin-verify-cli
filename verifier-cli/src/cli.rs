@@ -70,6 +70,14 @@ pub struct Cli
     #[arg(long, value_enum, value_delimiter = ',', ignore_case = true, value_name = "STATUS")]
     pub only: Vec<StatusFilter>,
 
+    /// Also show whether each signer is on this list of certificates (a PEM file)
+    ///
+    /// A signer is on the list if its certificate is listed or was issued by a CA certificate on
+    /// it. The list is read from disk, never downloaded. It doesn't change statuses or the exit
+    /// code.
+    #[arg(long, value_name = "FILE")]
+    pub trust_list: Option<PathBuf>,
+
     /// Leave manifest_json out of JSON output
     #[arg(long)]
     pub no_manifest: bool,

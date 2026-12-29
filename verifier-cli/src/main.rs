@@ -11,15 +11,17 @@ mod sorting;
 mod summary;
 mod verify;
 
+use std::fs;
 use std::io::{ErrorKind, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
+use verifier_core::TrustList;
 
 use crate::cli::{Cli, OutputFormat};
 use crate::exit_codes::{Exit, ExitTally};
-use crate::human::Detail;
+use crate::human::{Detail, View};
 use crate::input::{InputOptions, Inputs};
 use crate::io::Output;
 use crate::output::Report;
@@ -58,6 +60,7 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
         return Err((Exit::Usage, "--sort-to can't be used when reading from standard input".to_string()));
     }
 
+    let trust_list = cli.trust_list.as_deref().map(read_trust_list).transpose()?;
     let mut tally = ExitTally::default();
     let inputs = find_inputs(cli)?;
 
@@ -85,7 +88,7 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
         sorting::ensure_sort_base_dir(base_dir).map_err(|e| (Exit::CantCreate, e))?;
     }
 
-    match write_report(cli, format, inputs, output, &mut tally)
+    match write_report(cli, format, inputs, trust_list.as_ref(), output, &mut tally)
     {
         Ok(()) => Ok(tally.exit()),
 
@@ -93,6 +96,15 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
         Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(Exit::IoError),
         Err(e) => Err((Exit::IoError, format!("failed to write output: {}", e))),
     }
+}
+
+fn read_trust_list(path: &Path) -> Result<TrustList, (Exit, String)>
+{
+    let pem = fs::read(path)
+        .map_err(|e| (Exit::NoInput, format!("can't read trust list {}: {}", path.display(), e)))?;
+
+    TrustList::from_pem(&pem)
+        .map_err(|e| (Exit::Usage, format!("invalid trust list {}: {}", path.display(), e)))
 }
 
 fn find_inputs(cli: &Cli) -> Result<Inputs, (Exit, String)>
@@ -116,6 +128,7 @@ fn write_report(
     cli: &Cli,
     format: OutputFormat,
     inputs: Inputs,
+    trust_list: Option<&TrustList>,
     output: Output,
     tally: &mut ExitTally,
 ) -> std::io::Result<()>
@@ -128,10 +141,10 @@ fn write_report(
         (false, false) => Detail::Explained,
     };
 
-    let mut report = Report::new(output.writer, format, detail);
+    let mut report = Report::new(output.writer, format, View { detail, has_trust_list: trust_list.is_some() });
     let mut summary = Summary::default();
 
-    runner::run(cli, inputs.files, &mut report, &mut summary, tally)?;
+    runner::run(cli, inputs.files, trust_list, &mut report, &mut summary, tally)?;
 
     let summary = is_batch.then(|| summary.to_string());
     report.finish(summary.as_deref())?;

@@ -273,8 +273,9 @@ fn belongs_to(entry: &ValidationEvidence, current: Option<&str>, id: Option<&str
 }
 
 /// True when the SDK rejected a record only because a signing certificate is outside its
-/// validity dates today. With no verified timestamp the SDK compares them to the system
-/// clock, so the same untouched file would change result once its certificate expires.
+/// validity dates today. Without a timestamp from a time service it recognizes, the SDK
+/// compares them to the system clock, so the same untouched file would change result once
+/// its certificate expires. Unrecognized signers are fine here, as they are for the SDK.
 pub fn rejected_only_by_current_date(report: &Value) -> bool
 {
     let Some(report) = report.as_object() else { return false };
@@ -293,11 +294,12 @@ pub fn rejected_only_by_current_date(report: &Value) -> bool
         .partition(|e| e.code == CREDENTIAL_EXPIRED);
 
     let signer_recognition_only = other.iter()
-        .all(|e| e.scope == EvidenceScope::Active && CREDENTIAL_FAILURE.contains(&e.code.as_str()));
+        .all(|e| CREDENTIAL_FAILURE.contains(&e.code.as_str()));
     let judged_by_current_date = expired.iter().all(|e|
     {
         let record = e.location.as_deref().and_then(record_id).or(current);
-        check_summary(&evidence, current, record).timestamp != CheckOutcome::Passed
+        let checks = check_summary(&evidence, current, record);
+        checks.timestamp != CheckOutcome::Passed || checks.timestamp_authority == PolicyOutcome::NotAccepted
     });
 
     !expired.is_empty() && signer_recognition_only && judged_by_current_date
@@ -562,8 +564,40 @@ mod tests
     fn expiry_at_a_verified_signing_time_still_fails()
     {
         let passed = ["assertion.dataHash.match", "claimSignature.validated", "timeStamp.validated"];
-
         assert!(!rejected_only_by_current_date(&expired_report(&passed, &["signingCredential.expired"])));
+
+        let recognized = [&passed[..], &["timeStamp.trusted"]].concat();
+        assert!(!rejected_only_by_current_date(&expired_report(&recognized, &["signingCredential.expired"])));
+    }
+
+    /// The shape of a real Pixel photo or ChatGPT image whose certificate has since expired.
+    #[test]
+    fn a_timestamp_from_an_unrecognized_service_is_not_a_verified_signing_time()
+    {
+        let mut report = expired_report(
+            &["assertion.dataHash.match", "claimSignature.validated", "timeStamp.validated"],
+            &["signingCredential.expired", "signingCredential.untrusted"]);
+        report["validation_results"]["activeManifest"]["informational"] = json!([finding("timeStamp.untrusted", "current")]);
+        assert!(rejected_only_by_current_date(&report));
+
+        for failure in ["assertion.dataHash.mismatch", "claimSignature.mismatch", "assertion.hashedURI.mismatch", "signingCredential.invalid"]
+        {
+            let mut changed = report.clone();
+            changed["validation_results"]["activeManifest"]["failure"].as_array_mut().unwrap().push(finding(failure, "current"));
+            assert!(!rejected_only_by_current_date(&changed), "{failure}");
+        }
+
+        let source = |failures: &[&str]| json!([{ "validationDeltas": {
+            "success": [finding("timeStamp.validated", "source")],
+            "informational": [finding("timeStamp.untrusted", "source")],
+            "failure": failures.iter().map(|code| finding(code, "source")).collect::<Vec<_>>()
+        } }]);
+
+        report["validation_results"]["ingredientDeltas"] = source(&["signingCredential.expired", "signingCredential.untrusted"]);
+        assert!(rejected_only_by_current_date(&report));
+
+        report["validation_results"]["ingredientDeltas"] = source(&["signingCredential.expired", "claimSignature.mismatch"]);
+        assert!(!rejected_only_by_current_date(&report));
     }
 
     #[test]

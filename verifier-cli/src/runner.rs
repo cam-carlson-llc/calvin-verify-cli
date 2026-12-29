@@ -3,6 +3,8 @@
 use std::io;
 use std::path::PathBuf;
 
+use verifier_core::TrustList;
+
 use crate::cli::Cli;
 use crate::exit_codes::ExitTally;
 use crate::output::Report;
@@ -15,6 +17,7 @@ use crate::verify;
 pub fn run(
     cli: &Cli,
     files: Vec<PathBuf>,
+    trust_list: Option<&TrustList>,
     report: &mut Report,
     summary: &mut Summary,
     tally: &mut ExitTally,
@@ -22,7 +25,7 @@ pub fn run(
 {
     for path in files
     {
-        let result = match verify::verify_one(&path, cli)
+        let result = match verify::verify_one(&path, cli, trust_list)
         {
             Ok(result) => result,
             Err(e) =>

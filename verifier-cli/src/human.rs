@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use anstyle::{AnsiColor, Style};
 
 use verifier_core::copy::{self, Catalog};
-use verifier_core::{Certificates, IdentityClaim, ValidationEvidence, EvidenceCategory, EvidenceScope, HistoryRecord, HistoryRelationship, Validation, VerificationResult, VerificationStatus};
+use verifier_core::{Certificates, CheckOutcome, EvidenceCategory, EvidenceScope, HistoryRecord, HistoryRelationship, IdentityClaim, PolicyOutcome, Validation, ValidationEvidence, VerificationResult, VerificationStatus};
 
 // Matches the UI's report exports: later records stay in the manifest report.
 const HISTORY_LIMIT: usize = 3;
@@ -27,26 +27,42 @@ pub enum Detail
     Full,
 }
 
+#[derive(Copy, Clone, Debug)]
+pub struct View
+{
+    pub detail: Detail,
+
+    /// Signers were compared with a list the user supplied.
+    pub has_trust_list: bool,
+}
+
 pub fn write_result(
     writer: &mut dyn Write,
     path: &str,
     result: &VerificationResult,
-    detail: Detail,
+    view: View,
 ) -> io::Result<()>
 {
     write_heading(writer, path, &result.status)?;
 
     // Names and titles come from the file, so they are cleaned before reaching a terminal.
     let mut body = Vec::new();
-    match detail
+    match view.detail
     {
-        Detail::Brief => write_cause(&mut body, result)?,
-        Detail::Explained => write_explanation(&mut body, result)?,
-        Detail::Full => write_details(&mut body, path, result)?,
+        Detail::Brief =>
+        {
+            write_cause(&mut body, result)?;
+            if view.has_trust_list
+            {
+                write_list_match(&mut body, "    ", result)?;
+            }
+        }
+        Detail::Explained => write_explanation(&mut body, result, view)?,
+        Detail::Full => write_details(&mut body, path, result, view)?,
     }
     writer.write_all(without_control_characters(&String::from_utf8_lossy(&body)).as_bytes())?;
 
-    if detail == Detail::Explained && result.validation.is_some()
+    if view.detail == Detail::Explained && result.validation.is_some()
     {
         writeln!(writer, "  {DIM}Add --verbose for the full record.{DIM:#}")?;
     }
@@ -103,7 +119,7 @@ fn write_cause<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Res
     Ok(())
 }
 
-fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Result<()>
+fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult, view: View) -> io::Result<()>
 {
     let copy = copy::en();
 
@@ -123,7 +139,11 @@ fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult) -> i
         }
     }
 
-    if let Some(validation) = &result.validation
+    if view.has_trust_list
+    {
+        write_list_match(writer, "  ", result)?;
+    }
+    else if let Some(validation) = &result.validation
     {
         writeln!(writer, "  {}: {}", copy.inspection.credential, copy.policy(validation.checks.credential))?;
     }
@@ -135,6 +155,7 @@ fn write_details<W: Write>(
     writer: &mut W,
     path: &str,
     result: &VerificationResult,
+    view: View,
 ) -> io::Result<()>
 {
     let copy = copy::en();
@@ -155,7 +176,7 @@ fn write_details<W: Write>(
 
     if let Some(validation) = &result.validation
     {
-        write_validation(writer, copy, validation, &result.status)?;
+        write_validation(writer, copy, validation, result, view)?;
 
         if let Some(certificates) = &result.certificates
         {
@@ -179,7 +200,8 @@ fn write_validation<W: Write>(
     writer: &mut W,
     copy: &Catalog,
     validation: &Validation,
-    status: &VerificationStatus,
+    result: &VerificationResult,
+    view: View,
 ) -> io::Result<()>
 {
     let c = &copy.inspection;
@@ -188,17 +210,29 @@ fn write_validation<W: Write>(
     writeln!(writer, "  {}:", c.details)?;
     writeln!(writer, "    {}: {}", c.binding, copy.binding(checks.binding))?;
     writeln!(writer, "    {}: {}", c.signature, copy.check(checks.signature))?;
-    writeln!(writer, "    {}: {}", c.credential, copy.policy(checks.credential))?;
+    if view.has_trust_list
+    {
+        write_list_match(writer, "    ", result)?;
+    }
+    else
+    {
+        writeln!(writer, "    {}: {}", c.credential, copy.policy(checks.credential))?;
+    }
     writeln!(writer, "    {}: {}", c.timestamp, copy.timestamp(checks.timestamp, checks.timestamp_authority))?;
     writeln!(writer, "    {}", c.sdk_basis)?;
 
+    // The SDK doesn't know about the list, so its note is wrong for a listed signer.
+    let was_compared = view.has_trust_list && checks.signature == CheckOutcome::Passed;
+    let is_listed = was_compared && checks.credential == PolicyOutcome::Recognized;
+    let is_signer_note = |e: &ValidationEvidence| e.code == UNRECOGNIZED_SIGNER && e.scope == EvidenceScope::Active;
     let notes: Vec<_> = validation.evidence.iter()
         .filter(|e| e.category != EvidenceCategory::Success)
+        .filter(|e| !(is_listed && is_signer_note(e)))
         .collect();
 
     if notes.is_empty()
     {
-        if matches!(status, VerificationStatus::Tampered | VerificationStatus::Unverifiable)
+        if matches!(result.status, VerificationStatus::Tampered | VerificationStatus::Unverifiable)
         {
             writeln!(writer, "    {}", c.no_findings)?;
         }
@@ -207,7 +241,9 @@ fn write_validation<W: Write>(
 
     for note in notes
     {
-        writeln!(writer, "    - {} [{}]", describe_note(copy, note), note.code)?;
+        let is_unlisted_note = was_compared && is_signer_note(note);
+        let description = if is_unlisted_note { copy.trust_list.not_listed_note.clone() } else { describe_note(copy, note) };
+        writeln!(writer, "    - {} [{}]", description, note.code)?;
 
         if let Some(location) = &note.location
         {
@@ -218,13 +254,31 @@ fn write_validation<W: Write>(
     Ok(())
 }
 
+/// Whether the signer is on the user's list, which is only compared when the signature is valid.
+fn write_list_match<W: Write>(writer: &mut W, indent: &str, result: &VerificationResult) -> io::Result<()>
+{
+    let Some(Validation { checks, .. }) = &result.validation else { return Ok(()) };
+
+    let copy = copy::en();
+    let c = &copy.trust_list;
+    let outcome: &str = match (checks.signature, checks.credential)
+    {
+        (CheckOutcome::Passed, PolicyOutcome::Recognized) => &c.listed,
+        (CheckOutcome::Passed, PolicyOutcome::NotAccepted) => &c.not_listed,
+        (CheckOutcome::Passed, other) => copy.policy(other),
+        _ => &c.not_compared,
+    };
+
+    writeln!(writer, "{}{}: {}", indent, c.heading, outcome)
+}
+
 fn describe_note(copy: &Catalog, note: &ValidationEvidence) -> String
 {
     let c = &copy.inspection;
     let heading = match (note.code.as_str(), note.scope)
     {
         (UNRECOGNIZED_SIGNER, _) => &c.trust_note,
-        ("assertion.dataHash.mismatch", _) => &c.hash_check,
+        ("assertion.dataHash.mismatch" | "assertion.bmffHash.mismatch" | "assertion.boxesHash.mismatch", _) => &c.hash_check,
         (_, EvidenceScope::Active) => &c.active_record,
         (_, EvidenceScope::Ingredient) => &c.ingredient_record,
         (_, EvidenceScope::Unscoped) => &c.sdk_report,

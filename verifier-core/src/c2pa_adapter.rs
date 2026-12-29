@@ -1,6 +1,6 @@
 use std::io::{Read, Seek};
 
-use c2pa::{Error, Reader, ValidationState};
+use c2pa::{Context, Error, Reader, ValidationState};
 use serde_json::Value;
 
 use crate::inspection;
@@ -42,7 +42,7 @@ impl C2paReport
 
 pub fn verify_c2pa(mime: &str, stream: impl Read + Seek + Send) -> Result<C2paReport, C2paFailure>
 {
-    let reader = match Reader::from_stream(mime, stream)
+    let reader = match Reader::from_context(Context::new()).with_stream(mime, stream)
     {
         Ok(reader) => reader,
         Err(Error::RemoteManifestUrl(_)) => return Err(C2paFailure::RemoteManifest),

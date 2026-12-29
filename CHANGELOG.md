@@ -2,6 +2,25 @@
 
 All notable changes to `calverify` are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- `--trust-list signers.pem` shows whether each signer is on a list of certificates you supply. It works offline and doesn't change statuses or exit codes.
+
+### Changed
+
+- Clearer wording in text results.
+
+### Fixed
+
+- Unchanged files, including Pixel photos and images from Gemini and other AI tools, are no longer reported as `TAMPERED` once their signing certificate expires.
+
+### Security
+
+- A specially crafted PDF can no longer crash `calverify`.
+- Updated the C2PA library and other dependencies to versions with security fixes.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
@@ -65,6 +84,7 @@ All notable changes to `calverify` are listed here. Versions follow [Semantic Ve
 
 First public release.
 
+[0.5.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.5.0
 [0.4.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.4.0
 [0.3.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.3.0
 [0.2.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.2.0
