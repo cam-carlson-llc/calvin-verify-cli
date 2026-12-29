@@ -130,6 +130,7 @@ calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 | `-v`, `--verbose` | Show every detail in `human` output: checks, certificates, identities and history. |
 | `-q`, `--quiet` | Print only errors. The exit code gives the outcome, and `--out` still writes its report. |
 | `--only <STATUS>` | Report only these comma-separated statuses, for example `tampered,unverifiable`. Every file is still checked and counts toward the summary and exit code. |
+| `--trust-list <FILE>` | Also show whether each signer is on a list of certificates you supply. See [Trust lists](#trust-lists). |
 | `--no-manifest` | Leave out `manifest_json`. |
 | `--no-assertions` | Leave out `assertions`. |
 | `--no-certificates` | Leave out the signer's certificate chain. |
@@ -163,6 +164,33 @@ Colors are turned off when output is not a terminal or when `NO_COLOR` is set.
 | `UNSUPPORTED` | The file's contents are not a supported format. |
 
 `VERIFIED_INTACT` describes the bytes the record covers. It does not promise that no byte in the file has changed, and it does not mean the signer is recognized: an untrusted signing certificate is reported in the validation details (for example `signingCredential.untrusted`) but does not change the status.
+
+## Trust lists
+
+By default `calverify` has no list of signers, so it doesn't recognize any of them. To check signers against a list you choose, pass a PEM file of certificates:
+
+```console
+$ calverify photo.jpg --trust-list signers.pem
+✓ Integrity validated  photo.jpg
+  The signed record passed the check and matches this file. This doesn't tell you whether the content is accurate.
+  Signing credential: Example Camera
+  Certificate issuer: Example Corp
+  Your trust list: The signer is on your list
+  Add --verbose for the full record.
+```
+
+- A CA certificate on the list covers every signer whose certificate it issued. Any other certificate covers only itself.
+- The list is read from your disk and never downloaded or updated for you. The C2PA publishes [its own list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list), which you can download and use here.
+- A match means the signer's certificate leads to your list, nothing more. It doesn't check whether a certificate expired or was cancelled, and it doesn't make the content accurate.
+- The list never changes a file's status or the exit code. In JSON, `validation.credential` is `recognized` when the signer is on your list. `validation.evidence` and `manifest_json` don't take the list into account.
+- Only this file's signer is compared, not time services or the signers of earlier records.
+
+To list signed files without a valid match:
+
+```bash
+calverify ./media --recursive --trust-list signers.pem --format jsonl \
+  | jq -r 'select(.validation and .validation.credential != "recognized") | .path'
+```
 
 ## Output
 
@@ -199,8 +227,8 @@ Each code means the same thing for one file or a whole directory. A batch exits 
 | `0` | Only `VERIFIED_INTACT` or `UNSIGNED` |
 | `1` | At least one `UNVERIFIABLE` or `UNSUPPORTED`, none `TAMPERED` |
 | `2` | At least one `TAMPERED` |
-| `64` | Invalid arguments (unknown option, missing input, invalid pattern) |
-| `66` | Input doesn't exist, a file couldn't be read, or no files matched |
+| `64` | Invalid arguments (unknown option, missing input, invalid pattern, unusable trust list) |
+| `66` | An input or the trust list doesn't exist, a file couldn't be read, or no files matched |
 | `73` | The report or `--sort-to` directory couldn't be created, or `--out` names an existing file |
 | `74` | Writing the report or copying a file failed partway through |
 
@@ -217,11 +245,11 @@ Tool error values follow BSD `sysexits.h`, so they never overlap with a result.
 
 ```bash
 cargo build --release -p verifier-cli
-./scripts/bootstrap_fixtures.sh   # generates signed test images; needs Node.js and network access
+./scripts/bootstrap_fixtures.sh   # writes tampered, truncated and other test images to .local/fixtures/
 cargo test --workspace
 ```
 
-The test fixtures are created with the [C2PA test image service](https://www.npmjs.com/package/c2pa-test-image-service) and written to `.local/fixtures/`.
+The test images are derived from the signed files in [verifier-core/tests/media](verifier-core/tests/media/README.md).
 
 ## Security
 

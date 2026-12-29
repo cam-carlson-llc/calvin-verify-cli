@@ -2,7 +2,7 @@
     "status": {
         "VERIFIED_INTACT": {
             "badge": "Integrity validated",
-            "line": "The signed record checks out and matches this file. This doesn't tell you whether the content is accurate or true.",
+            "line": "The signed record passed the check and matches this file. This doesn't tell you whether the content is accurate.",
             "summary": "This file matches its signed content record."
         },
         "TAMPERED": {
@@ -27,9 +27,9 @@
         }
     },
     "resultContext": {
-        "VERIFIED_INTACT": "The signed record matches this file. It doesn't show whether the content is true.",
-        "TAMPERED": "The signed record didn't pass the check. That alone doesn't mean anyone meant to deceive.",
-        "UNSIGNED": "No supported signed record was found. That does not mean the content is fake or edited.",
+        "VERIFIED_INTACT": "The signed record matches this file. It doesn't show whether the content is accurate.",
+        "TAMPERED": "The signed record didn't pass the check. This doesn't tell you what changed, or why.",
+        "UNSIGNED": "No supported signed record was found. That says nothing about where the content came from or whether it was edited.",
         "UNVERIFIABLE": "The check couldn't be finished. It says nothing about the content itself.",
         "UNSUPPORTED": "This file type can't be checked by CalvinVerify."
     },
@@ -49,7 +49,7 @@
         "location": "Part of the record:",
         "noFindings": "The check didn't say which part failed. The raw report has the full details.",
         "trustNote": "Signer recognition not established",
-        "trustExplanation": "This result comes from the verification library. This version does not load a separate signer trust list or add custom trusted certificates. An unrecognized credential is not evidence that the signer is dishonest, and recognition is separate from cryptographic integrity.",
+        "trustExplanation": "This result comes from the verification library. This version does not load a list of signers to recognize. This note is not a judgment about the signer, and it is separate from the file and signature checks.",
         "details": "Validation details",
         "binding": "File binding",
         "signature": "Signature check",
@@ -66,11 +66,13 @@
         "timestampNotReported": "Valid; no result for the time service",
         "recognized": "Recognized",
         "not_accepted": "Recognition not established",
-        "sdkBasis": "These results come straight from the check. \"Not reported\" means no result was given; it isn't a pass or a fail.",
+        "sdkBasis": "Checks run by the open-source c2pa-rs library. The wording here is CalvinVerify's and does not speak for C2PA. \"Not reported\" means no result was given; it isn't a pass or a fail.",
         "sdkExplanation": "Original message:",
         "sdkCode": "Code:",
         "messages": {
             "assertion.dataHash.mismatch": "The file's contents don't match what the signed record expects.",
+            "assertion.bmffHash.mismatch": "The file's contents don't match what the signed record expects.",
+            "assertion.boxesHash.mismatch": "The file's contents don't match what the signed record expects.",
             "claimSignature.mismatch": "The record's signature isn't valid.",
             "claimSignature.missing": "The record is missing a required signature.",
             "claimSignature.outsideValidity": "The signing certificate wasn't valid when the record was signed.",
@@ -90,6 +92,13 @@
             "algorithm.deprecated": "The record uses an older security method that's no longer recommended.",
             "cawg.validation_skipped": "This record has identity details that this tool doesn't check."
         }
+    },
+    "trustList": {
+        "heading": "Your trust list",
+        "listed": "The signer is on your list",
+        "notListed": "The signer is not on your list",
+        "notCompared": "Not compared, because the signature check didn't pass",
+        "notListedNote": "Not on your list: This certificate isn't on your trust list, and no CA certificate on the list issued it."
     },
     "certificates": {
         "heading": "Certificate chain",

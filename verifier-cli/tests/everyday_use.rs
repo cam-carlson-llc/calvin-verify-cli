@@ -162,14 +162,16 @@ fn a_blocked_folder_is_named_and_the_empty_result_is_explained()
 }
 
 #[test]
-fn heic_and_video_files_are_found_in_a_directory()
+fn every_supported_format_is_found_in_a_directory()
 {
     let media = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../verifier-core/tests/media");
     let mut command = calverify(&[]);
 
     let names = reported_names(command.arg(media));
 
-    assert_eq!(names, ["signed-fragmented.mp4", "signed.avif", "signed.heic", "signed.m4a", "signed.mov", "signed.mp4"]);
+    assert_eq!(names, [
+        "signed-fragmented.mp4", "signed.avif", "signed.heic", "signed.jpg", "signed.m4a", "signed.mov", "signed.mp4", "unsigned.jpg",
+    ]);
     command.assert().code(0);
 }
 
@@ -196,4 +198,23 @@ fn exclude_skips_matching_files_and_whole_directories()
     assert_eq!(names("*.app"), ["draft-1.jpg", "keep.jpg"]);
     assert_eq!(names("*.app,draft-*"), ["keep.jpg"]);
     assert_eq!(names("photos/keep.jpg,Editor.app/icons"), ["draft-1.jpg"]);
+}
+
+#[test]
+fn changed_heic_and_video_get_the_same_explanation_as_a_photo()
+{
+    let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../verifier-core/tests/media");
+
+    for name in ["signed.jpg", "signed.heic", "signed.mp4"]
+    {
+        let mut changed = fs::read(media.join(name)).unwrap();
+        changed.extend([0; 64]);
+
+        calverify(&[])
+            .args(["-", "--format", "human"])
+            .write_stdin(changed)
+            .assert()
+            .code(2)
+            .stdout(predicate::str::contains("File contents check: The file's contents don't match what the signed record expects."));
+    }
 }

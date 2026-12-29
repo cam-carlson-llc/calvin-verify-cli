@@ -87,6 +87,18 @@ pub struct InspectionCopy
     pub messages: HashMap<String, String>,
 }
 
+/// Used only when the person running the check supplies a trust list.
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustListCopy
+{
+    pub heading: String,
+    pub listed: String,
+    pub not_listed: String,
+    pub not_compared: String,
+    pub not_listed_note: String,
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificatesCopy
@@ -155,6 +167,7 @@ pub struct Catalog
     pub result_context: ByStatus<String>,
     pub reasons: ReasonCopy,
     pub inspection: InspectionCopy,
+    pub trust_list: TrustListCopy,
     pub certificates: CertificatesCopy,
     pub identity: IdentityCopy,
     pub history: HistoryCopy,

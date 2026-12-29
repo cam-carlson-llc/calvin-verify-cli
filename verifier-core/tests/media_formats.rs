@@ -95,7 +95,30 @@ impl Seek for FailingDisk
 #[test]
 fn a_read_error_is_not_reported_as_a_result()
 {
-    let error = verify_media(FailingDisk(Cursor::new(read_media("signed.mp4")))).unwrap_err();
+    let error = verify_media(FailingDisk(Cursor::new(read_media("signed.mp4"))), None).unwrap_err();
 
     assert_eq!(error.to_string(), "disk error");
+}
+
+#[test]
+fn a_deeply_nested_pdf_does_not_crash()
+{
+    let nesting = 10_000;
+    let result = verify_image_result(&pdf_with_nested_arrays(nesting));
+
+    assert_eq!(result.media_type.as_deref(), Some("application/pdf"));
+    assert_eq!(result.status, VerificationStatus::Unsigned);
+}
+
+fn pdf_with_nested_arrays(depth: usize) -> Vec<u8>
+{
+    let header = "%PDF-1.7\n";
+    let catalog = format!("1 0 obj\n<< /Type /Catalog /X {}{} >>\nendobj\n", "[".repeat(depth), "]".repeat(depth));
+    let xref_position = header.len() + catalog.len();
+
+    format!(
+        "{header}{catalog}xref\n0 2\n0000000000 65535 f \n{:010} 00000 n \n\
+         trailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_position}\n%%EOF\n",
+        header.len(),
+    ).into_bytes()
 }

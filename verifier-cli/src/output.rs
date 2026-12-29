@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 
 use crate::cli::OutputFormat;
-use crate::human::{self, Detail};
+use crate::human::{self, View};
 use verifier_core::VerificationResult;
 
 #[derive(Serialize)]
@@ -22,15 +22,15 @@ pub struct Report
 {
     writer: Box<dyn Write>,
     format: OutputFormat,
-    detail: Detail,
+    view: View,
     records: Vec<FileRecord>,
 }
 
 impl Report
 {
-    pub fn new(writer: Box<dyn Write>, format: OutputFormat, detail: Detail) -> Self
+    pub fn new(writer: Box<dyn Write>, format: OutputFormat, view: View) -> Self
     {
-        Report { writer, format, detail, records: Vec::new() }
+        Report { writer, format, view, records: Vec::new() }
     }
 
     pub fn add(&mut self, path: String, result: VerificationResult) -> io::Result<()>
@@ -49,7 +49,7 @@ impl Report
                 writeln!(self.writer)?;
             }
 
-            OutputFormat::Human => human::write_result(&mut self.writer, &path, &result, self.detail)?,
+            OutputFormat::Human => human::write_result(&mut self.writer, &path, &result, self.view)?,
         }
 
         // Each result is visible as soon as it is ready.

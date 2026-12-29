@@ -16,8 +16,8 @@ Verification results (every input was read and every output written):
   2 = at least one TAMPERED
 
 Tool errors (values from BSD sysexits.h):
-  64 EX_USAGE     invalid arguments (unknown option, invalid --glob)
-  66 EX_NOINPUT   input missing, unreadable, or no files matched
+  64 EX_USAGE     invalid arguments (unknown option, invalid --glob, unusable --trust-list)
+  66 EX_NOINPUT   input or trust list missing or unreadable, or no files matched
   73 EX_CANTCREAT report or --sort-to directory could not be created
   74 EX_IOERR     writing the report or copying a file failed mid-run
 */

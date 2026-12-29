@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MEDIA_DIR="${ROOT_DIR}/verifier-core/tests/media"
 OUT_DIR="${ROOT_DIR}/.local/fixtures/c2pa/verification_states"
 
 cd "${ROOT_DIR}"
@@ -9,17 +10,15 @@ mkdir -p "${OUT_DIR}"
 
 echo "Creating C2PA verification-state vectors in ${OUT_DIR}"
 
-echo "[VERIFIED_INTACT] Download signed image from local TIS"
-curl -fsSL "http://localhost:1337/" \
-    -o "${OUT_DIR}/verified_intact.jpg"
+echo "[VERIFIED_INTACT] Copy signed JPEG"
+cp "${MEDIA_DIR}/signed.jpg" "${OUT_DIR}/verified_intact.jpg"
 
 echo "[TAMPERED] Modify file bytes while preserving structure"
 cp "${OUT_DIR}/verified_intact.jpg" "${OUT_DIR}/tampered.jpg"
 printf "C2PA_TAMPER_APPEND" >> "${OUT_DIR}/tampered.jpg"
 
-echo "[UNSIGNED] Download known unsigned JPEG"
-curl -fsSL -A "c2pa-test-fixtures/1.0" "https://upload.wikimedia.org/wikipedia/commons/3/3f/JPEG_example_flower.jpg" \
-    -o "${OUT_DIR}/unsigned.jpg"
+echo "[UNSIGNED] Copy unsigned JPEG"
+cp "${MEDIA_DIR}/unsigned.jpg" "${OUT_DIR}/unsigned.jpg"
 
 echo "[UNVERIFIABLE] Hard truncate signed image"
 OUT_DIR="${OUT_DIR}" python3 - << 'PY'

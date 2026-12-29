@@ -54,12 +54,13 @@ This system distinguishes **cryptographic verification** from **trust evaluation
 In this version:
 
 - Verification results reflect **technical outcomes only**
-- No trust relationships, reputations, allowlists, or policies are evaluated
+- No reputations or policies are evaluated, and no list of signers is built in
+- The CLI's optional `--trust-list` compares signers with a list the person supplies. The match is reported separately and never changes a result
 - A result of `UNVERIFIABLE` indicates a **technical or structural failure** during verification  
   (e.g. corrupted data, malformed provenance, validation error)
 - `UNVERIFIABLE` does **not** express a judgment about signer trust or authority
 
-If trust evaluation is introduced in future phases, it will be represented as a **separate, additive dimension** and will not redefine or overload existing verification outcomes.
+Any trust evaluation is a **separate, additive dimension**. It does not redefine or overload verification outcomes.
 
 ---
 
@@ -75,7 +76,7 @@ They never call content “authentic”, “true”, “real”, “fake” or �
 
 - Files are read locally and never uploaded.
 - Checking a file makes no network requests, in the browser or the CLI.
-- The website counts visits and finished runs, never file names, contents or results. See the [privacy policy](https://calverify.com/privacy.html).
+- The website counts visits and finished runs, never file names, contents or results. See the [privacy policy](https://calverify.com/privacy).
 - The CLI collects and sends no usage data.
 
 ---
