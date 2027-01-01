@@ -12,3 +12,6 @@ tampered, truncated and other damaged versions from `signed.jpg`.
 - `test-root.pem` and `test-signer.pem` are the certificates that signed the files above.
 - `misissued.jpg` is signed with a certificate that another signer, not a CA, issued. That signer's
   own certificate comes from `misissued-root.pem`, so listing the root must not cover this file.
+
+`hostile/misleading-text.jpg` has a valid record whose title and tool names contain line breaks, a made-up result line and
+terminal commands. It checks that a file can't add lines to a report.

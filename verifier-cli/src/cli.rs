@@ -58,7 +58,7 @@ pub struct Cli
     #[arg(short, long)]
     pub verbose: bool,
 
-    /// Print no results or summary, only errors; the exit code gives the outcome
+    /// Print no results or summary, only errors and warnings; the exit code gives the outcome
     ///
     /// A report requested with --out is still written.
     #[arg(short, long, conflicts_with = "verbose")]
@@ -97,7 +97,7 @@ pub struct Cli
     /// Copy each file into a folder named after its status under DIR
     ///
     /// Creates verified_intact/, tampered/, unsigned/, unverifiable/ and unsupported/ as
-    /// needed. Originals are never moved or changed.
+    /// needed. Originals are never moved or changed. A warning names folders that already have files.
     #[arg(long, value_name = "DIR")]
     pub sort_to: Option<PathBuf>,
 

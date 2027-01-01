@@ -4,6 +4,7 @@ use std::io::{self, Write};
 
 use anstyle::{AnsiColor, Style};
 
+use crate::text;
 use verifier_core::copy::{self, Catalog};
 use verifier_core::{Certificates, CheckOutcome, EvidenceCategory, EvidenceScope, HistoryRecord, HistoryRelationship, IdentityClaim, PolicyOutcome, Validation, ValidationEvidence, VerificationResult, VerificationStatus};
 
@@ -43,24 +44,24 @@ pub fn write_result(
     view: View,
 ) -> io::Result<()>
 {
+    let path = &text::clean(path);
+    let result = &text::clean_result(result);
+
     write_heading(writer, path, &result.status)?;
 
-    // Names and titles come from the file, so they are cleaned before reaching a terminal.
-    let mut body = Vec::new();
     match view.detail
     {
         Detail::Brief =>
         {
-            write_cause(&mut body, result)?;
+            write_cause(writer, result)?;
             if view.has_trust_list
             {
-                write_list_match(&mut body, "    ", result)?;
+                write_list_match(writer, "    ", result)?;
             }
         }
-        Detail::Explained => write_explanation(&mut body, result, view)?,
-        Detail::Full => write_details(&mut body, path, result, view)?,
+        Detail::Explained => write_explanation(writer, result, view)?,
+        Detail::Full => write_details(writer, path, result, view)?,
     }
-    writer.write_all(without_control_characters(&String::from_utf8_lossy(&body)).as_bytes())?;
 
     if view.detail == Detail::Explained && result.validation.is_some()
     {
@@ -81,17 +82,10 @@ fn write_heading(writer: &mut dyn Write, path: &str, status: &VerificationStatus
     };
     let badge = &copy::en().status.get(status).badge;
 
-    writeln!(writer, "{style}{symbol} {badge:<20}{style:#} {}", without_control_characters(path).replace('\n', " "))
+    writeln!(writer, "{style}{symbol} {badge:<20}{style:#} {}", path)
 }
 
-fn without_control_characters(text: &str) -> String
-{
-    text.chars()
-        .map(|c| if c.is_control() && c != '\n' { char::REPLACEMENT_CHARACTER } else { c })
-        .collect()
-}
-
-fn write_cause<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Result<()>
+fn write_cause(writer: &mut dyn Write, result: &VerificationResult) -> io::Result<()>
 {
     let copy = copy::en();
 
@@ -119,7 +113,7 @@ fn write_cause<W: Write>(writer: &mut W, result: &VerificationResult) -> io::Res
     Ok(())
 }
 
-fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult, view: View) -> io::Result<()>
+fn write_explanation(writer: &mut dyn Write, result: &VerificationResult, view: View) -> io::Result<()>
 {
     let copy = copy::en();
 
@@ -151,8 +145,8 @@ fn write_explanation<W: Write>(writer: &mut W, result: &VerificationResult, view
     Ok(())
 }
 
-fn write_details<W: Write>(
-    writer: &mut W,
+fn write_details(
+    writer: &mut dyn Write,
     path: &str,
     result: &VerificationResult,
     view: View,
@@ -196,8 +190,8 @@ fn write_details<W: Write>(
 }
 
 /// Explicit SDK results only; an unreported check is shown as such, never inferred.
-fn write_validation<W: Write>(
-    writer: &mut W,
+fn write_validation(
+    writer: &mut dyn Write,
     copy: &Catalog,
     validation: &Validation,
     result: &VerificationResult,
@@ -255,7 +249,7 @@ fn write_validation<W: Write>(
 }
 
 /// Whether the signer is on the user's list, which is only compared when the signature is valid.
-fn write_list_match<W: Write>(writer: &mut W, indent: &str, result: &VerificationResult) -> io::Result<()>
+fn write_list_match(writer: &mut dyn Write, indent: &str, result: &VerificationResult) -> io::Result<()>
 {
     let Some(Validation { checks, .. }) = &result.validation else { return Ok(()) };
 
@@ -289,8 +283,8 @@ fn describe_note(copy: &Catalog, note: &ValidationEvidence) -> String
 }
 
 /// Supplied chain facts only; acceptance is reported under validation details.
-fn write_certificates<W: Write>(
-    writer: &mut W,
+fn write_certificates(
+    writer: &mut dyn Write,
     copy: &Catalog,
     certificates: &Certificates,
 ) -> io::Result<()>
@@ -313,8 +307,8 @@ fn write_certificates<W: Write>(
 }
 
 /// Decoded identity content, never confirmed by this verifier.
-fn write_identities<W: Write>(
-    writer: &mut W,
+fn write_identities(
+    writer: &mut dyn Write,
     copy: &Catalog,
     claims: &[IdentityClaim],
 ) -> io::Result<()>
@@ -372,8 +366,8 @@ fn write_identities<W: Write>(
 }
 
 /// Linked records as reported; position does not establish when events occurred.
-fn write_history<W: Write>(
-    writer: &mut W,
+fn write_history(
+    writer: &mut dyn Write,
     copy: &Catalog,
     path: &str,
     history: &[HistoryRecord],
@@ -429,16 +423,4 @@ fn write_history<W: Write>(
     }
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests
-{
-    use super::*;
-
-    #[test]
-    fn text_from_a_file_cannot_send_terminal_commands()
-    {
-        assert_eq!(without_control_characters("a\u{1b}[2Jb\nc\r"), "a\u{fffd}[2Jb\nc\u{fffd}");
-    }
 }

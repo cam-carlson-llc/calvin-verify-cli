@@ -10,6 +10,7 @@ use crate::exit_codes::ExitTally;
 use crate::output::Report;
 use crate::sorting;
 use crate::summary::Summary;
+use crate::text;
 use crate::verify;
 
 /// Verifies every file, reporting each one before moving to the next. Problems with a
@@ -30,7 +31,7 @@ pub fn run(
             Ok(result) => result,
             Err(e) =>
             {
-                eprintln!("Error: {}", e);
+                text::print_error(e);
                 tally.observe_input_error();
                 continue;
             }
@@ -42,7 +43,7 @@ pub fn run(
         if let Some(base_dir) = &cli.sort_to
             && let Err(e) = sorting::copy_to_sorted_dir(&path, base_dir, &result.status)
         {
-            eprintln!("Error: {}", e);
+            text::print_error(e);
             tally.observe_output_error();
         }
 
