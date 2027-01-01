@@ -128,14 +128,14 @@ calverify ./media --recursive --out ./reports/ --sort-to ./sorted
 | `--exclude <PATTERNS>` | Skip files and directories matching these comma-separated patterns, for example `'*.app,drafts'`. |
 | `--format <FORMAT>` | `human`, `json-pretty`, `json` or `jsonl`. The default is `human` in a terminal and `json-pretty` otherwise. `human` is for reading, not parsing. |
 | `-v`, `--verbose` | Show every detail in `human` output: checks, certificates, identities and history. |
-| `-q`, `--quiet` | Print only errors. The exit code gives the outcome, and `--out` still writes its report. |
+| `-q`, `--quiet` | Print only errors and warnings. The exit code gives the outcome, and `--out` still writes its report. |
 | `--only <STATUS>` | Report only these comma-separated statuses, for example `tampered,unverifiable`. Every file is still checked and counts toward the summary and exit code. |
 | `--trust-list <FILE>` | Also show whether each signer is on a list of certificates you supply. See [Trust lists](#trust-lists). |
 | `--no-manifest` | Leave out `manifest_json`. |
 | `--no-assertions` | Leave out `assertions`. |
 | `--no-certificates` | Leave out the signer's certificate chain. |
 | `-o`, `--out [PATH]` | Write the report to a file. With no value, writes `calverify-results.<ext>` in the current directory, numbering it if the name is taken. A `PATH` ending in `/` is a directory. An existing file is never overwritten. |
-| `--sort-to <DIR>` | Copy each input file into `verified_intact/`, `tampered/`, `unsigned/`, `unverifiable/` or `unsupported/` under `DIR`. Originals are never moved or changed. These folders are skipped if they are inside a directory being scanned. |
+| `--sort-to <DIR>` | Copy each input file into `verified_intact/`, `tampered/`, `unsigned/`, `unverifiable/` or `unsupported/` under `DIR`. Originals are never moved or changed. These folders are skipped if they are inside a directory being scanned, and a warning names any that already have files. |
 | `--completions <SHELL>` | Print a completion script for `bash`, `zsh`, `fish`, `powershell` or `elvish`. Homebrew installs these for you. |
 | `--man` | Print the manual page. |
 | `-V`, `--version` | Print the version. |

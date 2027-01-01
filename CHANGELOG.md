@@ -2,6 +2,18 @@
 
 All notable changes to `calverify` are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.5.1] - 2026-12-31
+
+### Changed
+
+- `--sort-to` warns when a status folder already contains files, because `calverify` didn't check them.
+
+### Security
+
+- Text stored in a file, or in its name, can no longer add lines to a report or send commands to your terminal.
+- `--sort-to` no longer follows links inside the output folder.
+- Updated a cryptography library to a version with a security fix.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
@@ -84,6 +96,7 @@ All notable changes to `calverify` are listed here. Versions follow [Semantic Ve
 
 First public release.
 
+[0.5.1]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.5.1
 [0.5.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.5.0
 [0.4.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.4.0
 [0.3.0]: https://github.com/cam-carlson-llc/calvin-verify-cli/releases/tag/v0.3.0

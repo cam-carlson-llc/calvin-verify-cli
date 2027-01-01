@@ -217,3 +217,50 @@ fn sort_to_inside_the_scanned_directory_does_not_scan_its_own_copies()
         assert_eq!(output.get_output().stdout.lines().count(), 1);
     }
 }
+
+#[test]
+fn sort_to_warns_about_files_that_were_already_in_a_status_folder()
+{
+    let cwd = tempdir().unwrap();
+    let delivery = cwd.path().join("delivery");
+    let planted = delivery.join("verified_intact");
+    fs::create_dir_all(&planted).unwrap();
+    copy_fixture("tampered.jpg", &planted, "evidence.jpg");
+    copy_fixture("unsigned.jpg", &delivery, "photo.jpg");
+
+    Command::cargo_bin("calverify").unwrap()
+        .arg(&delivery)
+        .args(["--recursive", "--sort-to"])
+        .arg(&delivery)
+        .assert()
+        .code(0)
+        .stderr(predicates::str::contains(format!("Warning: {} already has files", planted.display())))
+        .stderr(predicates::str::contains("Warning:").count(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn sort_to_never_writes_through_a_link()
+{
+    use std::os::unix::fs::symlink;
+
+    let cwd = tempdir().unwrap();
+    let elsewhere = cwd.path().join("elsewhere");
+    let sorted = cwd.path().join("sorted");
+    let unsigned = sorted.join("unsigned");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(&unsigned).unwrap();
+    let photo = copy_fixture("unsigned.jpg", cwd.path(), "photo.jpg");
+
+    let sort = || Command::cargo_bin("calverify").unwrap().arg(&photo).arg("--sort-to").arg(&sorted).assert();
+
+    symlink(elsewhere.join("written.jpg"), unsigned.join("photo.jpg")).unwrap();
+    sort().code(0);
+    assert_file_exists(&unsigned.join("photo-1.jpg"));
+
+    fs::remove_dir_all(&unsigned).unwrap();
+    symlink(&elsewhere, &unsigned).unwrap();
+    sort().code(73).stderr(predicates::str::contains("is a link"));
+
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}

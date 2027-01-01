@@ -9,6 +9,7 @@ mod output;
 mod runner;
 mod sorting;
 mod summary;
+mod text;
 mod verify;
 
 use std::fs;
@@ -48,7 +49,7 @@ fn main() -> ExitCode
 
     verify(&cli).unwrap_or_else(|(exit, message)|
     {
-        eprintln!("Error: {}", message);
+        text::print_error(message);
         exit
     }).into()
 }
@@ -66,7 +67,7 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
 
     for error in &inputs.errors
     {
-        eprintln!("Error: {}", error);
+        text::print_error(error);
         tally.observe_input_error();
     }
 
@@ -85,7 +86,14 @@ fn verify(cli: &Cli) -> Result<Exit, (Exit, String)>
 
     if let Some(base_dir) = &cli.sort_to
     {
-        sorting::ensure_sort_base_dir(base_dir).map_err(|e| (Exit::CantCreate, e))?;
+        let filled = sorting::prepare_base_dir(base_dir).map_err(|e| (Exit::CantCreate, e))?;
+        for status_dir in filled
+        {
+            text::print_warning(format!(
+                "{} already has files. They stay there and are not checked in this run.",
+                status_dir.display()
+            ));
+        }
     }
 
     match write_report(cli, format, inputs, trust_list.as_ref(), output, &mut tally)
